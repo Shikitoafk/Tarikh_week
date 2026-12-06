@@ -1,0 +1,208 @@
+import {
+  CURRENT_STATE_VERSION,
+  INITIAL_QUESTIONS,
+  validateQuestionBank,
+} from '../data/questions';
+import type { GameState, Question } from '../types/game';
+import { computeGameStats, computeRankings } from './shuffle';
+
+export const ACTIVE_STATE_KEY = 'zerde_active_state_v1';
+export const SAVED_SESSION_KEY = 'zerde_saved_session_v1';
+
+export function migrateGameState(state: GameState): GameState {
+  if ((state.version ?? 1) >= CURRENT_STATE_VERSION) {
+    return state;
+  }
+
+  const worldHistoryUpdates = new Map(
+    INITIAL_QUESTIONS.filter((q) => q.category === 'world-history').map((q) => [
+      q.id,
+      q,
+    ]),
+  );
+
+  const migratedQuestions = state.questions.map(
+    (q) => worldHistoryUpdates.get(q.id) ?? q,
+  );
+
+  return {
+    ...state,
+    version: CURRENT_STATE_VERSION,
+    questions: migratedQuestions,
+  };
+}
+
+export function saveActiveGameState(state: GameState): void {
+  try {
+    const serializable: GameState = {
+      ...state,
+      timer: {
+        ...state.timer,
+        // Prevent auto-running uncontrollably across closed sessions unless live
+        isRunning: state.timer.isRunning,
+      },
+    };
+    localStorage.setItem(ACTIVE_STATE_KEY, JSON.stringify(serializable));
+    if (state.screen === 'game' || state.screen === 'finale') {
+      localStorage.setItem(SAVED_SESSION_KEY, JSON.stringify(serializable));
+    }
+  } catch {
+    // Ignore quota or storage restriction errors silently
+  }
+}
+
+export function saveManualSessionSnapshot(state: GameState): void {
+  try {
+    localStorage.setItem(SAVED_SESSION_KEY, JSON.stringify(state));
+    localStorage.setItem(ACTIVE_STATE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage error
+  }
+}
+
+function parseStoredState(raw: string | null): GameState | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<GameState>;
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      !Array.isArray(parsed.teams) ||
+      !Array.isArray(parsed.questions) ||
+      !Array.isArray(parsed.usedQuestionIds) ||
+      !parsed.timer
+    ) {
+      return null;
+    }
+    return migrateGameState(parsed as GameState);
+  } catch {
+    return null;
+  }
+}
+
+export function loadActiveGameState(): GameState | null {
+  try {
+    return parseStoredState(localStorage.getItem(ACTIVE_STATE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+export function loadSavedSession(): GameState | null {
+  try {
+    return parseStoredState(localStorage.getItem(SAVED_SESSION_KEY));
+  } catch {
+    return null;
+  }
+}
+
+export function clearSavedSession(): void {
+  try {
+    localStorage.removeItem(SAVED_SESSION_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
+export function downloadJsonFile(filename: string, payload: unknown): void {
+  const json = JSON.stringify(payload, null, 2);
+  const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function exportQuestionsJson(questions: Question[]): void {
+  const dateTag = new Date().toISOString().slice(0, 10);
+  downloadJsonFile(`zerde-questions-${dateTag}.json`, questions);
+}
+
+export function exportGameResultsJson(state: GameState): void {
+  const rankings = computeRankings(state.teams, state.questionOutcomes);
+  const stats = computeGameStats(state);
+  const dateTag = new Date().toISOString().slice(0, 10);
+
+  const payload = {
+    project: 'ЗЕРДЕ — Білім мен логика сайысы',
+    exportedAt: new Date().toISOString(),
+    mode: state.mode,
+    roundNumber: state.roundNumber,
+    isTie: rankings.isTie,
+    winners: rankings.winners.map((w) => ({
+      name: w.team.name,
+      score: w.team.score,
+      correctCount: w.correctCount,
+    })),
+    standings: rankings.ranked.map((r) => ({
+      rank: r.rank,
+      name: r.team.name,
+      color: r.team.color,
+      score: r.team.score,
+      correctCount: r.correctCount,
+    })),
+    stats,
+    history: state.history.map((h) => ({
+      timestamp: new Date(h.timestamp).toISOString(),
+      type: h.type,
+      questionId: h.questionId ?? null,
+      teamId: h.teamId ?? null,
+      delta: h.delta,
+      note: h.note,
+    })),
+  };
+
+  downloadJsonFile(`zerde-results-${dateTag}.json`, payload);
+}
+
+export function exportGameBackupJson(state: GameState): void {
+  const dateTag = new Date().toISOString().slice(0, 10);
+  downloadJsonFile(`zerde-backup-${dateTag}.json`, state);
+}
+
+export function parseImportedQuestionsJson(
+  text: string,
+): { valid: true; questions: Question[] } | { valid: false; error: string } {
+  try {
+    const raw = JSON.parse(text) as unknown;
+    // Allow either bare array or { questions: [...] }
+    const maybeArray =
+      raw && typeof raw === 'object' && !Array.isArray(raw) && 'questions' in raw
+        ? (raw as { questions: unknown }).questions
+        : raw;
+    return validateQuestionBank(maybeArray);
+  } catch {
+    return { valid: false, error: 'JSON файлы оқылмады. Пішімін тексеріңіз.' };
+  }
+}
+
+export function parseImportedBackupJson(
+  text: string,
+): { valid: true; state: GameState } | { valid: false; error: string } {
+  try {
+    const parsed = parseStoredState(text);
+    if (!parsed) {
+      return {
+        valid: false,
+        error: 'Ойын көшірмесінің JSON құрылымы жарамсыз.',
+      };
+    }
+    const qValidation = validateQuestionBank(parsed.questions);
+    if (!qValidation.valid) {
+      return { valid: false, error: qValidation.error };
+    }
+    return {
+      valid: true,
+      state: {
+        ...parsed,
+        questions: qValidation.questions,
+      },
+    };
+  } catch {
+    return { valid: false, error: 'Файл оқылмады.' };
+  }
+}
