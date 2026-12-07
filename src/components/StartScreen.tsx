@@ -13,6 +13,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { CATEGORIES } from '../data/questions';
 import { useFullscreen } from '../hooks/useFullscreen';
 import {
   loadSavedHostBackup,
@@ -256,15 +257,12 @@ export const StartScreen: React.FC = () => {
 
       {/* Bottom category strip */}
       <footer className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-center gap-x-6 gap-y-2 border-t border-white/10 pt-4 text-xs font-medium text-[#9BB0CE]">
-        <span>Дүниежүзі тарихы</span>
-        <span className="text-[#E9BC64]/60">•</span>
-        <span>География</span>
-        <span className="text-[#E9BC64]/60">•</span>
-        <span>Қазақстан тарихы</span>
-        <span className="text-[#E9BC64]/60">•</span>
-        <span>Құқық</span>
-        <span className="text-[#E9BC64]/60">•</span>
-        <span>Тәуелсіз Қазақстан</span>
+        {CATEGORIES.map((category, idx) => (
+          <React.Fragment key={category.id}>
+            {idx > 0 && <span className="text-[#E9BC64]/60">•</span>}
+            <span>{category.title}</span>
+          </React.Fragment>
+        ))}
       </footer>
     </div>
   );

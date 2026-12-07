@@ -130,6 +130,9 @@ export const HostPanel: React.FC<HostPanelProps> = ({
   const activeSecretAnswer = activeMpQuestion
     ? activeMpQuestion.answer ?? activeMpQuestion.revealedAnswer ?? ''
     : activeLocalQuestion?.answer ?? '';
+  const activeSecretExplanation = activeMpQuestion
+    ? activeMpQuestion.explanation ?? activeMpQuestion.revealedExplanation ?? ''
+    : activeLocalQuestion?.explanation ?? '';
 
   const isAnswerRevealed = activeMpQuestion
     ? activeMpQuestion.isAnswerRevealed
@@ -160,13 +163,19 @@ export const HostPanel: React.FC<HostPanelProps> = ({
       : state.usedQuestionIds,
   );
 
-  const displayQuestions = snapshot
+  const displayQuestions: Question[] = snapshot
     ? snapshot.questions.map((q) => ({
         id: q.id,
         category: q.category,
         hint: q.hint,
         question: q.question,
         answer: q.answer ?? q.revealedAnswer ?? '—',
+        ...(q.explanation ?? q.revealedExplanation
+          ? {
+              explanation: q.explanation ?? q.revealedExplanation ?? undefined,
+            }
+          : {}),
+        ...(q.revealedImage ? { answerImage: q.revealedImage } : {}),
         points: 10 as const,
       }))
     : state.questions;
@@ -410,6 +419,11 @@ export const HostPanel: React.FC<HostPanelProps> = ({
                             <div className="mt-1 text-sm font-bold text-[#F4F7FB]">
                               {activeSecretAnswer}
                             </div>
+                            {activeSecretExplanation && (
+                              <div className="mt-1 text-xs leading-relaxed text-[#9BB0CE]">
+                                {activeSecretExplanation}
+                              </div>
+                            )}
                           </div>
 
                           <div className="flex flex-wrap gap-2">
@@ -1108,6 +1122,11 @@ export const HostPanel: React.FC<HostPanelProps> = ({
                                 <div className="mt-1 text-xs text-[#10C5C7]">
                                   Жауабы: {q.answer}
                                 </div>
+                                {q.explanation && (
+                                  <div className="mt-1 text-[11px] leading-relaxed text-[#9BB0CE]">
+                                    {q.explanation}
+                                  </div>
+                                )}
                               </>
                             )}
                           </div>

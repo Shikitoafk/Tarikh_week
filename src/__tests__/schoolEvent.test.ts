@@ -334,4 +334,136 @@ describe('Zerde School Event Scenario (4 teams × 3 players = 12, Restart Persis
 
     await srv2.close();
   });
+
+  it('upgrades legacy persisted rooms to the 6 updated questions without resetting teams, scores, or used cards', async () => {
+    const legacyPersistPath = path.join(tempDir, 'legacy-rooms.json');
+    const srvInit = createZerdeServer({ port: 0, persistPath: legacyPersistPath });
+    const portInit = await srvInit.start();
+    const baseInit = `http://127.0.0.1:${portInit}`;
+
+    const created = await api(baseInit, '/api/rooms', {
+      method: 'POST',
+      body: {
+        mode: 'topics',
+        timerDuration: 45,
+        teams: DEFAULT_TEAM_PRESETS.slice(0, 2),
+      },
+    });
+    const code = created.data.credentials.code as string;
+    const hostToken = created.data.credentials.token as string;
+    const team0Id = created.data.snapshot.teams[0].id as string;
+
+    const pJoin = await api(baseInit, `/api/rooms/${code}/join`, {
+      method: 'POST',
+      body: { name: 'Сынақ мұғалімі', role: 'PLAYER', teamId: team0Id },
+    });
+    const playerToken = pJoin.data.credentials.token as string;
+
+    await api(baseInit, `/api/rooms/${code}/host/start`, {
+      method: 'POST',
+      token: hostToken,
+    });
+    await api(baseInit, `/api/rooms/${code}/host/open-question`, {
+      method: 'POST',
+      token: hostToken,
+      body: { questionId: 'L01' },
+    });
+    await api(baseInit, `/api/rooms/${code}/host/award`, {
+      method: 'POST',
+      token: hostToken,
+      body: { teamId: team0Id },
+    });
+    await srvInit.close();
+
+    // Simulate a legacy v2 rooms.json file saved prior to the 6-question update
+    const saved = JSON.parse(fs.readFileSync(legacyPersistPath, 'utf8'));
+    delete saved.rooms[0].bankVersion;
+    delete saved.rooms[0].secretMeta;
+    for (const q of saved.rooms[0].questionStates) {
+      if (q.id === 'L01') {
+        q.hint = 'АТА ЗАҢ';
+        q.question = 'Қазақстанның Ата Заңы қалай аталады?';
+      } else if (q.id === 'A01') {
+        q.question = 'Old A01 question';
+        saved.rooms[0].secretBank.A01 = 'Old A01 answer';
+      } else if (q.id === 'A08') {
+        q.question = 'Old A08 question';
+        saved.rooms[0].secretBank.A08 = 'Old A08 answer';
+      }
+    }
+    saved.rooms[0].secretBank.L01 = 'Конституция.';
+    fs.writeFileSync(legacyPersistPath, JSON.stringify(saved, null, 2), 'utf8');
+
+    const srvUpgraded = createZerdeServer({
+      port: 0,
+      persistPath: legacyPersistPath,
+    });
+    const portUpgraded = await srvUpgraded.start();
+    const baseUpgraded = `http://127.0.0.1:${portUpgraded}`;
+
+    const hostState = await api(baseUpgraded, `/api/rooms/${code}/state`, {
+      token: hostToken,
+    });
+    expect(hostState.status).toBe(200);
+    expect(hostState.data.teams[0].score).toBe(10);
+
+    const qs = hostState.data.questions as Array<{
+      id: string;
+      isUsed: boolean;
+      question: string;
+      answer?: string;
+      explanation?: string;
+    }>;
+    // Already-used L01 stays untouched so history remains consistent
+    expect(qs.find((q) => q.id === 'L01')?.isUsed).toBe(true);
+    expect(qs.find((q) => q.id === 'L01')?.question).toBe(
+      'Қазақстанның Ата Заңы қалай аталады?',
+    );
+    // Unused v3 cards are automatically upgraded
+    expect(qs.find((q) => q.id === 'A01')?.question).toBe(
+      '«32 шапақ» тіркесіндегі «шапақ» сөзі нені білдіреді?',
+    );
+    expect(qs.find((q) => q.id === 'A01')?.answer).toBe(
+      'Күн сәулесі, күннің шұғыласы.',
+    );
+    expect(qs.find((q) => q.id === 'A01')?.explanation).toContain(
+      'алтын масақ пішінінде',
+    );
+    expect(qs.find((q) => q.id === 'A08')?.answer).toBe(
+      'Тәуелсіздік монументі.',
+    );
+
+    // Player still cannot see unrevealed answers after migration
+    const pState = await api(baseUpgraded, `/api/rooms/${code}/state`, {
+      token: playerToken,
+    });
+    expect(pState.status).toBe(200);
+    expect(JSON.stringify(pState.data)).not.toContain('Тәуелсіздік монументі.');
+    expect(JSON.stringify(pState.data)).not.toContain('алтын масақ пішінінде');
+
+    // Reveal A01 works on upgraded room
+    await api(baseUpgraded, `/api/rooms/${code}/host/open-question`, {
+      method: 'POST',
+      token: hostToken,
+      body: { questionId: 'A01' },
+    });
+    await api(baseUpgraded, `/api/rooms/${code}/host/reveal`, {
+      method: 'POST',
+      token: hostToken,
+    });
+    const pRevealed = await api(baseUpgraded, `/api/rooms/${code}/state`, {
+      token: playerToken,
+    });
+    const a01Revealed = (
+      pRevealed.data.questions as Array<{
+        id: string;
+        revealedAnswer: string | null;
+        revealedExplanation: string | null;
+      }>
+    ).find((q) => q.id === 'A01');
+    expect(a01Revealed?.revealedAnswer).toBe('Күн сәулесі, күннің шұғыласы.');
+    expect(a01Revealed?.revealedExplanation).toContain('алтын масақ пішінінде');
+
+    await srvUpgraded.close();
+  });
 });

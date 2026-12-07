@@ -1,6 +1,7 @@
 import type {
   CategoryId,
   GameMode,
+  QuestionAnswerImage,
   Team,
   TeamEmblemId,
   TimerDuration,
@@ -55,9 +56,12 @@ export interface PublicQuestion {
   isUsed: boolean;
   isAnswerRevealed: boolean;
   revealedAnswer: string | null;
+  revealedExplanation?: string | null;
+  revealedImage?: QuestionAnswerImage | null;
   awardedTeamId: string | null;
   // Strictly undefined for PLAYER and SPECTATOR; present ONLY in HOST snapshots
   answer?: string;
+  explanation?: string;
 }
 
 export interface AnswerBuzz {

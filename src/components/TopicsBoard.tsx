@@ -127,7 +127,7 @@ export const TopicsBoard: React.FC = () => {
               {/* Category Header Cell */}
               <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-gradient-to-br from-[#162640]/95 to-[#0D1A33]/95 px-3.5 py-2 lg:flex-col lg:items-start lg:justify-center lg:py-2.5">
                 <div className="min-w-0">
-                  <div className="font-broadcast text-sm leading-tight font-bold text-[#F4F7FB] xl:text-base">
+                  <div className="font-broadcast break-words text-xs leading-snug font-bold text-[#F4F7FB] sm:text-sm xl:text-[15px]">
                     {category.title}
                   </div>
                   {category.subtitle && (

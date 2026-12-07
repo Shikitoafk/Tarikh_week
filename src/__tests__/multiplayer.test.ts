@@ -315,6 +315,107 @@ describe('Zerde Real-Time Multiplayer Backend', () => {
     projConn.ws.close();
   });
 
+  it('serves all 6 updated questions in new rooms and keeps unrevealed answers/explanations strictly secret until reveal', async () => {
+    const created = await req('/api/rooms', {
+      method: 'POST',
+      body: {
+        mode: 'topics',
+        timerDuration: 45,
+        teams: DEFAULT_TEAM_PRESETS.slice(0, 2),
+      },
+    });
+    expect(created.status).toBe(201);
+    const code = created.data.credentials.code as string;
+    const hostToken = created.data.credentials.token as string;
+    const teams = created.data.snapshot.teams as Array<{ id: string }>;
+
+    const hostQuestions = created.data.snapshot.questions as Array<{
+      id: string;
+      question: string;
+      answer?: string;
+      explanation?: string;
+    }>;
+    expect(hostQuestions).toHaveLength(50);
+    expect(hostQuestions.find((q) => q.id === 'L01')?.answer).toBe(
+      '15 наурыз 2026 жыл.',
+    );
+    expect(hostQuestions.find((q) => q.id === 'L03')?.answer).toBe('7 жыл.');
+    expect(hostQuestions.find((q) => q.id === 'A01')?.explanation).toContain(
+      'алтын масақ пішінінде',
+    );
+    expect(hostQuestions.find((q) => q.id === 'A08')?.answer).toBe(
+      'Тәуелсіздік монументі.',
+    );
+    expect(hostQuestions.find((q) => q.id === 'A09')?.answer).toBe(
+      'Оралхан Бөкей.',
+    );
+    expect(hostQuestions.find((q) => q.id === 'A10')?.answer).toBe(
+      'Яков Ушанов.',
+    );
+
+    const pJoin = await req(`/api/rooms/${code}/join`, {
+      method: 'POST',
+      body: { name: 'Мұғалім', role: 'PLAYER', teamId: teams[0].id },
+    });
+    expect(pJoin.status).toBe(200);
+    const pToken = pJoin.data.credentials.token as string;
+
+    const pConn = await connectWs(code, pToken);
+
+    await req(`/api/rooms/${code}/host/start`, {
+      method: 'POST',
+      token: hostToken,
+    });
+    await req(`/api/rooms/${code}/host/open-question`, {
+      method: 'POST',
+      token: hostToken,
+      body: { questionId: 'A01' },
+    });
+
+    await waitForCondition(() =>
+      pConn.messages.some(
+        (m) =>
+          (m.snapshot as { session?: { activeQuestionId?: string } })?.session
+            ?.activeQuestionId === 'A01',
+      ),
+    );
+
+    // Strictly secret before reveal
+    const playerBefore = await req(`/api/rooms/${code}/state`, { token: pToken });
+    const projBefore = await req(`/api/rooms/${code}/projector`);
+    for (const payload of [playerBefore.data, projBefore.data, pConn.messages]) {
+      const serialized = JSON.stringify(payload);
+      expect(serialized).not.toContain('Күн сәулесі, күннің шұғыласы.');
+      expect(serialized).not.toContain('алтын масақ пішінінде');
+      expect(serialized).not.toContain('Тәуелсіздік монументі.');
+      expect(serialized).not.toContain('Оралхан Бөкей.');
+      expect(serialized).not.toContain('Яков Ушанов.');
+    }
+
+    // Reveal A01 -> now both answer and explanation become visible
+    await req(`/api/rooms/${code}/host/reveal`, {
+      method: 'POST',
+      token: hostToken,
+    });
+    const playerAfter = await req(`/api/rooms/${code}/state`, { token: pToken });
+    const projAfter = await req(`/api/rooms/${code}/projector`);
+    for (const payload of [playerAfter.data, projAfter.data]) {
+      const q = (
+        payload.questions as Array<{
+          id: string;
+          isAnswerRevealed: boolean;
+          revealedAnswer: string | null;
+          revealedExplanation: string | null;
+        }>
+      ).find((item) => item.id === 'A01');
+      expect(q?.isAnswerRevealed).toBe(true);
+      expect(q?.revealedAnswer).toBe('Күн сәулесі, күннің шұғыласы.');
+      expect(q?.revealedExplanation).toContain('алтын масақ пішінінде');
+    }
+
+    pConn.ws.close();
+  });
+
   it('enforces rate limiting on excessive invalid code guesses and excessive join floods', async () => {
     // Tight limit on invalid room code guesses (12/min)
     let invalidHit429 = false;

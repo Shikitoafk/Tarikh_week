@@ -19,6 +19,7 @@ import { soundEngine } from '../utils/sound';
 import { BuzzAlertBanner } from './BuzzAlertBanner';
 import { CornerOrnament, OrnamentDivider } from './KazakhOrnament';
 import { QuestionVisualBadge } from './QuestionVisualBadge';
+import { RevealedAnswerMedia } from './RevealedAnswerMedia';
 import { TimerRing } from './TimerRing';
 
 export const QuestionModal: React.FC = () => {
@@ -77,13 +78,29 @@ export const QuestionModal: React.FC = () => {
     ? mpQuestion?.isAnswerRevealed ?? false
     : state.isAnswerRevealed;
 
-  // NEVER expose unrevealed answer text from snapshot
+  // NEVER expose unrevealed answer text, explanation, or monument image
   const revealedAnswerText = snapshot
     ? mpQuestion?.isAnswerRevealed
       ? mpQuestion.revealedAnswer
       : null
     : state.isAnswerRevealed
       ? localQuestion?.answer ?? null
+      : null;
+
+  const revealedExplanation = snapshot
+    ? mpQuestion?.isAnswerRevealed
+      ? mpQuestion.revealedExplanation ?? null
+      : null
+    : state.isAnswerRevealed
+      ? localQuestion?.explanation ?? null
+      : null;
+
+  const revealedImage = snapshot
+    ? mpQuestion?.isAnswerRevealed
+      ? mpQuestion.revealedImage ?? null
+      : null
+    : state.isAnswerRevealed
+      ? localQuestion?.answerImage ?? null
       : null;
 
   const timerState = snapshot
@@ -335,12 +352,21 @@ export const QuestionModal: React.FC = () => {
                     <div className="font-display mt-1.5 text-2xl font-bold text-[#F4F7FB] sm:text-3xl">
                       {revealedAnswerText}
                     </div>
+                    {revealedExplanation && (
+                      <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#D6E2F3] sm:text-base">
+                        {revealedExplanation}
+                      </p>
+                    )}
                   </div>
                   <QuestionVisualBadge
                     questionId={activeQuestion.id}
                     category={activeQuestion.category}
                   />
                 </div>
+                <RevealedAnswerMedia
+                  questionId={activeQuestion.id}
+                  image={revealedImage}
+                />
               </motion.div>
             )}
           </AnimatePresence>

@@ -1,6 +1,7 @@
 import {
   CURRENT_STATE_VERSION,
   INITIAL_QUESTIONS,
+  UPDATED_V3_QUESTION_IDS,
   validateQuestionBank,
 } from '../data/questions';
 import type { GameState, Question } from '../types/game';
@@ -10,19 +11,32 @@ export const ACTIVE_STATE_KEY = 'zerde_active_state_v1';
 export const SAVED_SESSION_KEY = 'zerde_saved_session_v1';
 
 export function migrateGameState(state: GameState): GameState {
-  if ((state.version ?? 1) >= CURRENT_STATE_VERSION) {
+  const version = state.version ?? 1;
+  if (version >= CURRENT_STATE_VERSION) {
     return state;
   }
 
-  const worldHistoryUpdates = new Map(
-    INITIAL_QUESTIONS.filter((q) => q.category === 'world-history').map((q) => [
-      q.id,
-      q,
-    ]),
-  );
+  const updatesById = new Map<string, Question>();
+
+  if (version < 2) {
+    for (const q of INITIAL_QUESTIONS) {
+      if (q.category === 'world-history') {
+        updatesById.set(q.id, q);
+      }
+    }
+  }
+
+  if (version < 3) {
+    const v3Set = new Set<string>(UPDATED_V3_QUESTION_IDS);
+    for (const q of INITIAL_QUESTIONS) {
+      if (v3Set.has(q.id)) {
+        updatesById.set(q.id, q);
+      }
+    }
+  }
 
   const migratedQuestions = state.questions.map(
-    (q) => worldHistoryUpdates.get(q.id) ?? q,
+    (q) => updatesById.get(q.id) ?? q,
   );
 
   return {

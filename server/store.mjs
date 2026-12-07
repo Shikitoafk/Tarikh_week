@@ -10,6 +10,10 @@ const DEFAULT_QUESTIONS = JSON.parse(
   fs.readFileSync(QUESTIONS_BANK_URL, 'utf8'),
 );
 
+export const BANK_VERSION = 3;
+const DEFAULT_QUESTION_BY_ID = new Map(DEFAULT_QUESTIONS.map((q) => [q.id, q]));
+const V3_UPDATED_IDS = new Set(['L01', 'L03', 'A01', 'A08', 'A09', 'A10']);
+
 export const MIN_TEAMS = 2;
 export const MAX_TEAMS = 12;
 
@@ -78,6 +82,46 @@ export class ZerdeRoomStore {
           if (!roomRecord?.room || roomRecord.room.status === 'closed') continue;
           for (const p of roomRecord.participants ?? []) {
             p.isOnline = false;
+          }
+          if (!roomRecord.secretMeta || typeof roomRecord.secretMeta !== 'object') {
+            roomRecord.secretMeta = {};
+          }
+          for (const q of roomRecord.questionStates ?? []) {
+            if (!roomRecord.secretMeta[q.id]) {
+              const fresh = DEFAULT_QUESTION_BY_ID.get(q.id);
+              if (fresh && fresh.question === q.question) {
+                roomRecord.secretMeta[q.id] = {
+                  explanation: fresh.explanation ?? null,
+                  answerImage: fresh.answerImage ?? null,
+                };
+              }
+            }
+          }
+          if ((roomRecord.bankVersion ?? 1) < BANK_VERSION) {
+            const activeQId = roomRecord.session?.activeQuestionId ?? null;
+            for (const q of roomRecord.questionStates ?? []) {
+              if (
+                V3_UPDATED_IDS.has(q.id) &&
+                !q.isUsed &&
+                activeQId !== q.id
+              ) {
+                const fresh = DEFAULT_QUESTION_BY_ID.get(q.id);
+                if (fresh) {
+                  q.hint = fresh.hint;
+                  q.question = fresh.question;
+                  q.isAnswerRevealed = false;
+                  q.revealedAnswer = null;
+                  q.revealedExplanation = null;
+                  q.revealedImage = null;
+                  roomRecord.secretBank[q.id] = fresh.answer;
+                  roomRecord.secretMeta[q.id] = {
+                    explanation: fresh.explanation ?? null,
+                    answerImage: fresh.answerImage ?? null,
+                  };
+                }
+              }
+            }
+            roomRecord.bankVersion = BANK_VERSION;
           }
           this.rooms.set(roomRecord.room.id, roomRecord);
           this.codeToRoomId.set(roomRecord.room.code, roomRecord.room.id);
@@ -310,6 +354,8 @@ export class ZerdeRoomStore {
       isUsed: false,
       isAnswerRevealed: false,
       revealedAnswer: null,
+      revealedExplanation: null,
+      revealedImage: null,
       awardedTeamId: null,
     }));
 
@@ -317,9 +363,20 @@ export class ZerdeRoomStore {
       DEFAULT_QUESTIONS.map((q) => [q.id, q.answer]),
     );
 
+    const secretMeta = Object.fromEntries(
+      DEFAULT_QUESTIONS.map((q) => [
+        q.id,
+        {
+          explanation: q.explanation ?? null,
+          answerImage: q.answerImage ?? null,
+        },
+      ]),
+    );
+
     const brainRingQueue = shuffleArray(DEFAULT_QUESTIONS.map((q) => q.id));
 
     const record = {
+      bankVersion: BANK_VERSION,
       room: {
         id: roomId,
         code,
@@ -365,6 +422,7 @@ export class ZerdeRoomStore {
       ],
       questionStates,
       secretBank,
+      secretMeta,
       answerBuzzes: [],
       scoreEvents: [],
     };
@@ -900,6 +958,10 @@ export class ZerdeRoomStore {
 
     qState.isAnswerRevealed = true;
     qState.revealedAnswer = record.secretBank[activeId] ?? null;
+    qState.revealedExplanation =
+      record.secretMeta?.[activeId]?.explanation ?? null;
+    qState.revealedImage =
+      record.secretMeta?.[activeId]?.answerImage ?? null;
 
     if (record.session.timerIsRunning) {
       record.session.timerRemaining = this.getComputedRemaining(record.session);
@@ -919,6 +981,8 @@ export class ZerdeRoomStore {
     if (!qState) return record;
     qState.isAnswerRevealed = false;
     qState.revealedAnswer = null;
+    qState.revealedExplanation = null;
+    qState.revealedImage = null;
     this.scheduleSave();
     return record;
   }
@@ -1116,6 +1180,8 @@ export class ZerdeRoomStore {
         qState.awardedTeamId = null;
         qState.isAnswerRevealed = false;
         qState.revealedAnswer = null;
+        qState.revealedExplanation = null;
+        qState.revealedImage = null;
       }
       if (
         record.room.mode === 'brainring' &&
@@ -1184,6 +1250,8 @@ export class ZerdeRoomStore {
       q.isUsed = false;
       q.isAnswerRevealed = false;
       q.revealedAnswer = null;
+      q.revealedExplanation = null;
+      q.revealedImage = null;
       q.awardedTeamId = null;
     }
 
@@ -1273,10 +1341,18 @@ export class ZerdeRoomStore {
           isUsed: q.isUsed,
           isAnswerRevealed: q.isAnswerRevealed,
           revealedAnswer: q.isAnswerRevealed ? q.revealedAnswer : null,
+          revealedExplanation: q.isAnswerRevealed
+            ? (q.revealedExplanation ?? null)
+            : null,
+          revealedImage: q.isAnswerRevealed ? (q.revealedImage ?? null) : null,
           awardedTeamId: q.awardedTeamId,
         };
         if (isHost) {
           publicQ.answer = record.secretBank[q.id];
+          const hostExplanation = record.secretMeta?.[q.id]?.explanation;
+          if (hostExplanation) {
+            publicQ.explanation = hostExplanation;
+          }
         }
         return publicQ;
       }),

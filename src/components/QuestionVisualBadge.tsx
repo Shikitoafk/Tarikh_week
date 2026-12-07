@@ -106,6 +106,10 @@ export const QuestionVisualBadge: React.FC<QuestionVisualBadgeProps> = ({
     H02: <BookOpen className="h-6 w-6 text-[#E9BC64]" />,
     H03: <BookOpen className="h-6 w-6 text-[#E9BC64]" />,
     L01: <Scale className="h-6 w-6 text-[#E9BC64]" />,
+    L03: <Scale className="h-6 w-6 text-[#E9BC64]" />,
+    A08: <Landmark className="h-6 w-6 text-[#E9BC64]" />,
+    A09: <BookOpen className="h-6 w-6 text-[#E9BC64]" />,
+    A10: <Landmark className="h-6 w-6 text-[#E9BC64]" />,
   };
 
   if (iconMap[questionId]) {

@@ -125,7 +125,13 @@ async function fetchRoomSnapshot(
   }));
   const partMap = new Map(participants.map((p) => [p.id, p]));
 
+  const localBankById = new Map(INITIAL_QUESTIONS.map((q) => [q.id, q]));
+
   const questions: PublicQuestion[] = (qStatesRes.data ?? []).map((q) => {
+    const matched = localBankById.get(q.question_id);
+    const sameText = Boolean(matched && matched.question === q.question_text);
+    const isRevealed = Boolean(q.is_answer_revealed);
+
     const base: PublicQuestion = {
       id: q.question_id,
       category: q.category as CategoryId,
@@ -133,12 +139,19 @@ async function fetchRoomSnapshot(
       question: q.question_text,
       points: 10,
       isUsed: Boolean(q.is_used),
-      isAnswerRevealed: Boolean(q.is_answer_revealed),
-      revealedAnswer: q.is_answer_revealed ? q.revealed_answer : null,
+      isAnswerRevealed: isRevealed,
+      revealedAnswer: isRevealed ? q.revealed_answer : null,
+      revealedExplanation:
+        isRevealed && sameText ? (matched?.explanation ?? null) : null,
+      revealedImage:
+        isRevealed && sameText ? (matched?.answerImage ?? null) : null,
       awardedTeamId: q.awarded_team_id,
     };
     if (role === 'HOST') {
       base.answer = secretAnswersMap.get(q.question_id);
+      if (sameText && matched?.explanation) {
+        base.explanation = matched.explanation;
+      }
     }
     return base;
   });

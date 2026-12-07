@@ -12,12 +12,21 @@ export interface CategoryMeta {
   order: number;
 }
 
+export interface QuestionAnswerImage {
+  src: string;
+  alt: string;
+  caption?: string;
+  credit?: string;
+}
+
 export interface Question {
   id: string;
   category: CategoryId;
   hint: string;
   question: string;
   answer: string;
+  explanation?: string;
+  answerImage?: QuestionAnswerImage;
   points: 10;
 }
 

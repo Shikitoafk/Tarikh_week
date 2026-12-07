@@ -2,6 +2,7 @@ import type {
   CategoryId,
   CategoryMeta,
   Question,
+  QuestionAnswerImage,
   TeamEmblemId,
 } from '../types/game';
 import rawQuestionsBank from './questionsBank.json';
@@ -29,8 +30,7 @@ export const CATEGORIES: CategoryMeta[] = [
   },
   {
     id: 'independent-kazakhstan',
-    title: 'Тәуелсіз Қазақстан',
-    subtitle: 'Жетістіктер мен оқиғалар',
+    title: 'ТӘУЕЛСІЗ ҚАЗАҚСТАН ЖӘНЕ ТУҒАН ӨЛКЕ',
     order: 5,
   },
 ];
@@ -39,7 +39,16 @@ export const VALID_CATEGORY_IDS = new Set<CategoryId>(
   CATEGORIES.map((c) => c.id),
 );
 
-export const CURRENT_STATE_VERSION = 2;
+export const CURRENT_STATE_VERSION = 3;
+
+export const UPDATED_V3_QUESTION_IDS = [
+  'L01',
+  'L03',
+  'A01',
+  'A08',
+  'A09',
+  'A10',
+] as const;
 
 export const INITIAL_QUESTIONS: Question[] = rawQuestionsBank as Question[];
 
@@ -140,6 +149,30 @@ export function validateQuestionBank(
       return { valid: false, error: `${id} сұрағының жауабы бос.` };
     }
 
+    const explanation =
+      typeof obj.explanation === 'string' && obj.explanation.trim()
+        ? obj.explanation.trim()
+        : undefined;
+
+    let answerImage: QuestionAnswerImage | undefined;
+    if (obj.answerImage && typeof obj.answerImage === 'object') {
+      const imgObj = obj.answerImage as Record<string, unknown>;
+      const src = typeof imgObj.src === 'string' ? imgObj.src.trim() : '';
+      const alt = typeof imgObj.alt === 'string' ? imgObj.alt.trim() : '';
+      if (src && alt) {
+        answerImage = {
+          src,
+          alt,
+          ...(typeof imgObj.caption === 'string' && imgObj.caption.trim()
+            ? { caption: imgObj.caption.trim() }
+            : {}),
+          ...(typeof imgObj.credit === 'string' && imgObj.credit.trim()
+            ? { credit: imgObj.credit.trim() }
+            : {}),
+        };
+      }
+    }
+
     seenIds.add(id);
     validated.push({
       id,
@@ -147,6 +180,8 @@ export function validateQuestionBank(
       hint,
       question,
       answer,
+      ...(explanation ? { explanation } : {}),
+      ...(answerImage ? { answerImage } : {}),
       points: 10,
     });
   }

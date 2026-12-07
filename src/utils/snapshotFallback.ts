@@ -15,12 +15,23 @@ export function buildLocalStateFromSnapshot(
 
   const questions = snapshot.questions.map((pq) => {
     const fallback = fullQuestionById.get(pq.id);
+    const matchesFallback = fallback && pq.question === fallback.question;
+    const explanation =
+      pq.revealedExplanation ??
+      pq.explanation ??
+      (matchesFallback ? fallback.explanation : undefined);
+    const answerImage =
+      pq.revealedImage ??
+      (matchesFallback ? fallback.answerImage : undefined);
+
     return {
       id: pq.id,
       category: pq.category,
       hint: pq.hint,
       question: pq.question,
       answer: pq.answer ?? pq.revealedAnswer ?? fallback?.answer ?? '',
+      ...(explanation ? { explanation } : {}),
+      ...(answerImage ? { answerImage } : {}),
       points: 10 as const,
     };
   });

@@ -5,6 +5,7 @@ import {
   DEFAULT_TEAM_COUNT,
   INITIAL_QUESTIONS,
   MAX_TEAMS,
+  UPDATED_V3_QUESTION_IDS,
   validateQuestionBank,
 } from '../data/questions';
 import {
@@ -308,7 +309,7 @@ describe('Updated «Дүниежүзі тарихы» (W01–W10) & Migration', 
     });
   });
 
-  it('keeps all other 40 questions untouched', () => {
+  it('keeps all other 40 questions untouched (except targeted v3 updates)', () => {
     const others = INITIAL_QUESTIONS.filter(
       (q) => q.category !== 'world-history',
     );
@@ -317,15 +318,15 @@ describe('Updated «Дүниежүзі тарихы» (W01–W10) & Migration', 
     expect(others.find((q) => q.id === 'G10')?.answer).toBe('Климат.');
     expect(others.find((q) => q.id === 'H01')?.answer).toBe('Қазақ хандығының.');
     expect(others.find((q) => q.id === 'H10')?.answer).toBe('Тоқтар Әубәкіров.');
-    expect(others.find((q) => q.id === 'L01')?.answer).toBe('Конституция.');
+    expect(others.find((q) => q.id === 'L01')?.answer).toBe('15 наурыз 2026 жыл.');
     expect(others.find((q) => q.id === 'L10')?.answer).toBe('Чек немесе фискалдық чек.');
     expect(others.find((q) => q.id === 'A01')?.answer).toBe(
-      'Қазақстан Республикасының Мемлекеттік туында.',
+      'Күн сәулесі, күннің шұғыласы.',
     );
-    expect(others.find((q) => q.id === 'A10')?.answer).toBe('35 жылдығы.');
+    expect(others.find((q) => q.id === 'A10')?.answer).toBe('Яков Ушанов.');
   });
 
-  it('migrates version 1 saved state to version 2 without losing scores or other 40 questions', () => {
+  it('migrates version 1 saved state to latest version without losing scores or untouched questions', () => {
     const base = startTestGame('topics');
     const oldV1State = {
       ...base,
@@ -357,7 +358,10 @@ describe('Updated «Дүниежүзі тарихы» (W01–W10) & Migration', 
       'Васко да Гама.',
     );
     expect(migrated.questions.find((q) => q.id === 'A01')?.answer).toBe(
-      'Қазақстан Республикасының Мемлекеттік туында.',
+      'Күн сәулесі, күннің шұғыласы.',
+    );
+    expect(migrated.questions.find((q) => q.id === 'G01')?.answer).toBe(
+      'Экватор.',
     );
   });
 
@@ -389,5 +393,177 @@ describe('Updated «Дүниежүзі тарихы» (W01–W10) & Migration', 
       teams: twelve,
     });
     expect(updated.teams).toHaveLength(12);
+  });
+});
+
+describe('Targeted 6-Question Update & Category 5 Title (v3)', () => {
+  it('keeps all 50 questions (10 per category), 10 points each, and renames category 5 display title while keeping ID', () => {
+    expect(INITIAL_QUESTIONS).toHaveLength(50);
+    expect(CATEGORIES).toHaveLength(5);
+
+    const cat5 = CATEGORIES[4];
+    expect(cat5.id).toBe('independent-kazakhstan');
+    expect(cat5.title).toBe('ТӘУЕЛСІЗ ҚАЗАҚСТАН ЖӘНЕ ТУҒАН ӨЛКЕ');
+    expect(cat5.order).toBe(5);
+
+    for (const cat of CATEGORIES) {
+      expect(INITIAL_QUESTIONS.filter((q) => q.category === cat.id)).toHaveLength(
+        10,
+      );
+    }
+    expect(INITIAL_QUESTIONS.every((q) => q.points === 10)).toBe(true);
+  });
+
+  it('contains exact updated text, hints, answers, and explanation for L01, L03, A01, A08, A09, A10', () => {
+    const byId = new Map(INITIAL_QUESTIONS.map((q) => [q.id, q]));
+
+    expect(byId.get('L01')).toMatchObject({
+      id: 'L01',
+      category: 'law',
+      hint: '2026 · ЖАҢА КОНСТИТУЦИЯ',
+      question:
+        '2026 жылы Қазақстанның жаңа Конституциясы қай күні қабылданды?',
+      answer: '15 наурыз 2026 жыл.',
+      points: 10,
+    });
+
+    expect(byId.get('L03')).toMatchObject({
+      id: 'L03',
+      category: 'law',
+      hint: 'ПРЕЗИДЕНТ · ӨКІЛЕТТІК МЕРЗІМІ',
+      question:
+        'Қазақстан Республикасының Президенті неше жыл мерзімге сайланады?',
+      answer: '7 жыл.',
+      points: 10,
+    });
+
+    expect(byId.get('A01')).toMatchObject({
+      id: 'A01',
+      category: 'independent-kazakhstan',
+      hint: '32 ШАПАҚ',
+      question: '«32 шапақ» тіркесіндегі «шапақ» сөзі нені білдіреді?',
+      answer: 'Күн сәулесі, күннің шұғыласы.',
+      explanation:
+        'Қазақстанның Мемлекеттік туында алтын масақ пішінінде бейнеленген шапақтар дәулет пен бақуаттылықты білдіреді.',
+      points: 10,
+    });
+
+    expect(byId.get('A08')).toMatchObject({
+      id: 'A08',
+      category: 'independent-kazakhstan',
+      hint: 'ӨСКЕМЕН · КЕРЕЙ · ЖӘНІБЕК · ҮШ БИ',
+      question:
+        'Өскеменде Керей мен Жәнібек хандар және үш бидің мүсіндері орналасқан монумент қалай аталады?',
+      answer: 'Тәуелсіздік монументі.',
+      points: 10,
+    });
+
+    expect(byId.get('A09')).toMatchObject({
+      id: 'A09',
+      category: 'independent-kazakhstan',
+      hint: 'КШТ · ӨТЕПОВ · ЖАСТАР',
+      question:
+        'Өскеменнің КШТ ықшамауданындағы Өтепов пен Жастар көшелерінің қиылысында қай жазушының ескерткіші орналасқан?',
+      answer: 'Оралхан Бөкей.',
+      points: 10,
+    });
+
+    expect(byId.get('A10')).toMatchObject({
+      id: 'A10',
+      category: 'independent-kazakhstan',
+      hint: 'ӨСКЕМЕН · УШАНОВ АЛАҢЫ',
+      question:
+        'Өскемен қаласындағы Ушанов алаңында кімнің құрметіне ескерткіш орнатылған?',
+      answer: 'Яков Ушанов.',
+      points: 10,
+    });
+  });
+
+  it('keeps all other 44 questions unchanged', () => {
+    const byId = new Map(INITIAL_QUESTIONS.map((q) => [q.id, q]));
+    const updatedSet = new Set<string>(UPDATED_V3_QUESTION_IDS);
+    const untouched = INITIAL_QUESTIONS.filter((q) => !updatedSet.has(q.id));
+    expect(untouched).toHaveLength(44);
+
+    expect(byId.get('L02')?.answer).toBe('Қазақ тілі.');
+    expect(byId.get('L04')?.answer).toBe('Референдум.');
+    expect(byId.get('L09')?.answer).toBe('Полиция.');
+    expect(byId.get('A02')?.answer).toBe('Иманбек Зейкенов.');
+    expect(byId.get('A03')?.answer).toBe('Димаш Құдайберген.');
+    expect(byId.get('A04')?.answer).toBe('«Реал Мадрид».');
+    expect(byId.get('A05')?.answer).toBe('EXPO-2017.');
+    expect(byId.get('A06')?.answer).toBe('Елдос Сметов.');
+    expect(byId.get('A07')?.answer).toBe('Елена Рыбакина.');
+  });
+
+  it('migrates v2 saved state to v3 updating only the 6 questions while preserving scores and history', () => {
+    const base = startTestGame('topics');
+    const oldV2State = {
+      ...base,
+      version: 2,
+      teams: base.teams.map((t, idx) =>
+        idx === 0 ? { ...t, score: 30 } : t,
+      ),
+      usedQuestionIds: ['W01', 'L02', 'A02'],
+      questions: base.questions.map((q) =>
+        q.id === 'L01'
+          ? {
+              ...q,
+              hint: 'АТА ЗАҢ',
+              question: 'Қазақстанның Ата Заңы қалай аталады?',
+              answer: 'Конституция.',
+            }
+          : q.id === 'A08'
+            ? {
+                ...q,
+                hint: '1993 · ШЕТЕЛДЕ БІЛІМ АЛУ',
+                question: 'Old A08',
+                answer: '«Болашақ».',
+              }
+            : q,
+      ),
+    };
+
+    const migrated = migrateGameState(oldV2State);
+    expect(migrated.version).toBe(CURRENT_STATE_VERSION);
+    expect(migrated.teams[0].score).toBe(30);
+    expect(migrated.usedQuestionIds).toEqual(['W01', 'L02', 'A02']);
+    expect(migrated.questions.find((q) => q.id === 'L01')?.answer).toBe(
+      '15 наурыз 2026 жыл.',
+    );
+    expect(migrated.questions.find((q) => q.id === 'A08')?.answer).toBe(
+      'Тәуелсіздік монументі.',
+    );
+    expect(migrated.questions.find((q) => q.id === 'A01')?.explanation).toContain(
+      'алтын масақ пішінінде',
+    );
+    expect(migrated.questions.find((q) => q.id === 'L02')?.answer).toBe(
+      'Қазақ тілі.',
+    );
+  });
+
+  it('preserves optional explanation and answerImage in validateQuestionBank', () => {
+    const sample = INITIAL_QUESTIONS.map((q) =>
+      q.id === 'A08'
+        ? {
+            ...q,
+            answerImage: {
+              src: '/monuments/tauelsizdik.jpg',
+              alt: 'Тәуелсіздік монументі',
+              caption: 'Өскемен қаласы',
+            },
+          }
+        : q,
+    );
+    const res = validateQuestionBank(sample);
+    expect(res.valid).toBe(true);
+    if (res.valid) {
+      expect(res.questions.find((q) => q.id === 'A01')?.explanation).toContain(
+        'дәулет пен бақуаттылықты',
+      );
+      expect(res.questions.find((q) => q.id === 'A08')?.answerImage?.src).toBe(
+        '/monuments/tauelsizdik.jpg',
+      );
+    }
   });
 });

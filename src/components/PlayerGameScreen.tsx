@@ -17,6 +17,7 @@ import { useGame } from '../store/GameContext';
 import { computeRankings } from '../utils/shuffle';
 import { soundEngine } from '../utils/sound';
 import { OrnamentDivider } from './KazakhOrnament';
+import { RevealedAnswerMedia } from './RevealedAnswerMedia';
 import { TeamEmblemIcon } from './TeamEmblemIcon';
 import { TimerRing } from './TimerRing';
 
@@ -373,6 +374,16 @@ export const PlayerGameScreen: React.FC = () => {
                 <div className="font-display mt-1 text-lg font-bold text-[#F4F7FB]">
                   {activeQuestion.revealedAnswer}
                 </div>
+                {activeQuestion.revealedExplanation && (
+                  <p className="mt-1.5 text-xs leading-relaxed text-[#D6E2F3]">
+                    {activeQuestion.revealedExplanation}
+                  </p>
+                )}
+                <RevealedAnswerMedia
+                  questionId={activeQuestion.id}
+                  image={activeQuestion.revealedImage}
+                  compact
+                />
               </motion.div>
             )}
           </div>
