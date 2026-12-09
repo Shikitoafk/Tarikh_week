@@ -1,3 +1,4 @@
+import type { QuestionVideoMedia } from '../types/game';
 import type {
   BuzzSubmitResult,
   CreateRoomPayload,
@@ -253,6 +254,67 @@ export const wsTransport: MultiplayerTransport = {
         body: { action, duration },
       },
     );
+  },
+
+  controlVideo(credentials, action, positionSec) {
+    return apiRequest<RoomSnapshot>(
+      `/api/rooms/${encodeURIComponent(credentials.code)}/host/video`,
+      {
+        method: 'POST',
+        token: credentials.token,
+        body: { action, positionSec },
+      },
+    );
+  },
+
+  updateQuestionMedia(
+    credentials,
+    questionId,
+    patch: {
+      video?: QuestionVideoMedia | null;
+      question?: string;
+      answer?: string;
+      hint?: string;
+    },
+  ) {
+    return apiRequest<RoomSnapshot>(
+      `/api/rooms/${encodeURIComponent(credentials.code)}/host/question-video`,
+      {
+        method: 'POST',
+        token: credentials.token,
+        body: { questionId, ...patch },
+      },
+    );
+  },
+
+  async uploadQuestionVideo(credentials, file) {
+    const res = await fetch(
+      `${getHttpBase()}/api/rooms/${encodeURIComponent(credentials.code)}/host/upload-video`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${credentials.token}`,
+          'Content-Type': file.type || 'video/mp4',
+        },
+        body: file,
+      },
+    );
+    const data = (await res.json().catch(() => ({}))) as {
+      url?: string;
+      message?: string;
+      code?: string;
+    };
+    if (!res.ok || !data.url) {
+      throw new HttpApiError(
+        res.status,
+        data.message || `Видео жүктеу қатесі (${res.status})`,
+        data.code,
+      );
+    }
+    const base = getHttpBase();
+    const resolvedUrl =
+      base && data.url.startsWith('/') ? `${base}${data.url}` : data.url;
+    return { url: resolvedUrl };
   },
 
   revealAnswer(credentials) {

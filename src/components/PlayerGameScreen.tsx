@@ -4,6 +4,7 @@ import {
   BellRing,
   CheckCircle2,
   Crown,
+  Film,
   Lock,
   LogOut,
   Users,
@@ -20,6 +21,7 @@ import { OrnamentDivider } from './KazakhOrnament';
 import { RevealedAnswerMedia } from './RevealedAnswerMedia';
 import { TeamEmblemIcon } from './TeamEmblemIcon';
 import { TimerRing } from './TimerRing';
+import { VideoQuestionPlayer } from './VideoQuestionPlayer';
 
 export const PlayerGameScreen: React.FC = () => {
   const {
@@ -27,6 +29,7 @@ export const PlayerGameScreen: React.FC = () => {
     connectionStatus,
     liveTimerRemaining,
     liveTimerExpired,
+    serverOffsetMs,
     submitBuzz,
     selectTeam,
     leaveRoom,
@@ -59,6 +62,10 @@ export const PlayerGameScreen: React.FC = () => {
     : null;
 
   const { session } = snapshot;
+  const isVideoStage =
+    Boolean(activeQuestion) &&
+    activeQuestion?.type === 'video' &&
+    session.video?.stage === 'video';
   const buzzedTeam = session.buzzedTeamId
     ? snapshot.teams.find((t) => t.id === session.buzzedTeamId) ?? null
     : null;
@@ -345,46 +352,69 @@ export const PlayerGameScreen: React.FC = () => {
               </div>
             )}
 
-            <h2 className="mt-4 text-lg leading-snug font-bold text-[#F4F7FB] sm:text-xl">
-              {activeQuestion.question}
-            </h2>
-
-            <div className="mt-4 flex justify-center">
-              <TimerRing
-                timer={{
-                  duration: session.timerDuration,
-                  remaining: liveTimerRemaining,
-                  isRunning: session.timerIsRunning,
-                  expired: liveTimerExpired,
-                }}
-                size="md"
-              />
-            </div>
-
-            {/* Revealed Answer (ONLY rendered after host reveals) */}
-            {activeQuestion.isAnswerRevealed && activeQuestion.revealedAnswer && (
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="mt-4 rounded-2xl border border-[#E9BC64]/60 bg-[#E9BC64]/15 p-4 text-left"
-              >
-                <div className="font-broadcast text-[11px] font-extrabold tracking-widest text-[#E9BC64] uppercase">
-                  ДҰРЫС ЖАУАП
+            {isVideoStage ? (
+              <div className="mt-4 space-y-3">
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-[#10C5C7]/45 bg-[#10C5C7]/12 px-3 py-1 font-broadcast text-[11px] font-extrabold text-[#10C5C7]">
+                  <Film className="h-3.5 w-3.5" />
+                  ВИДЕОСҰРАҚ · МҰҚИЯТ ҚАРАҢЫЗ
                 </div>
-                <div className="font-display mt-1 text-lg font-bold text-[#F4F7FB]">
-                  {activeQuestion.revealedAnswer}
-                </div>
-                {activeQuestion.revealedExplanation && (
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#D6E2F3]">
-                    {activeQuestion.revealedExplanation}
-                  </p>
-                )}
-                <RevealedAnswerMedia
+                <VideoQuestionPlayer
                   questionId={activeQuestion.id}
-                  image={activeQuestion.revealedImage}
+                  video={activeQuestion.video}
+                  playback={session.video}
+                  serverOffsetMs={serverOffsetMs}
+                  isHost={false}
+                  isMultiplayer={true}
                   compact
+                  onControl={() => {}}
+                  onAttachVideo={() => {}}
                 />
-              </motion.div>
+              </div>
+            ) : (
+              <>
+                <h2 className="mt-4 text-lg leading-snug font-bold text-[#F4F7FB] sm:text-xl">
+                  {activeQuestion.question}
+                </h2>
+
+                <div className="mt-4 flex justify-center">
+                  <TimerRing
+                    timer={{
+                      duration: session.timerDuration,
+                      remaining: liveTimerRemaining,
+                      isRunning: session.timerIsRunning,
+                      expired: liveTimerExpired,
+                    }}
+                    size="md"
+                  />
+                </div>
+
+                {/* Revealed Answer (ONLY rendered after host reveals) */}
+                {activeQuestion.isAnswerRevealed &&
+                  activeQuestion.revealedAnswer && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="mt-4 rounded-2xl border border-[#E9BC64]/60 bg-[#E9BC64]/15 p-4 text-left"
+                    >
+                      <div className="font-broadcast text-[11px] font-extrabold tracking-widest text-[#E9BC64] uppercase">
+                        ДҰРЫС ЖАУАП
+                      </div>
+                      <div className="font-display mt-1 text-lg font-bold text-[#F4F7FB]">
+                        {activeQuestion.revealedAnswer}
+                      </div>
+                      {activeQuestion.revealedExplanation && (
+                        <p className="mt-1.5 text-xs leading-relaxed text-[#D6E2F3]">
+                          {activeQuestion.revealedExplanation}
+                        </p>
+                      )}
+                      <RevealedAnswerMedia
+                        questionId={activeQuestion.id}
+                        image={activeQuestion.revealedImage}
+                        compact
+                      />
+                    </motion.div>
+                  )}
+              </>
             )}
           </div>
         ) : (
@@ -401,7 +431,12 @@ export const PlayerGameScreen: React.FC = () => {
 
       {/* Bottom Giant Buzzer Action */}
       <footer className="pb-2">
-        {activeQuestion && myTeam ? (
+        {isVideoStage ? (
+          <div className="flex w-full items-center justify-center gap-2.5 rounded-2xl border border-[#10C5C7]/35 bg-[#162640]/85 px-5 py-5 font-broadcast text-sm font-bold text-[#10C5C7]">
+            <Film className="h-5 w-5 shrink-0" />
+            <span>Видео аяқталған соң сұрақ ашылады</span>
+          </div>
+        ) : activeQuestion && myTeam ? (
           myTeamBuzzed ? (
             <div className="flex w-full items-center justify-center gap-3 rounded-2xl border-2 border-[#2DD4A0] bg-[#2DD4A0]/20 px-6 py-5 font-broadcast text-base font-extrabold text-[#2DD4A0] shadow-[0_0_32px_rgba(45,212,160,0.4)]">
               <CheckCircle2 className="h-6 w-6 shrink-0" />

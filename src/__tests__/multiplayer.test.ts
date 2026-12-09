@@ -315,7 +315,7 @@ describe('Zerde Real-Time Multiplayer Backend', () => {
     projConn.ws.close();
   });
 
-  it('serves all 6 updated questions in new rooms and keeps unrevealed answers/explanations strictly secret until reveal', async () => {
+  it('serves updated v4 questions in new rooms and syncs video questions strictly across Host, Player, and Projector', async () => {
     const created = await req('/api/rooms', {
       method: 'POST',
       body: {
@@ -331,26 +331,16 @@ describe('Zerde Real-Time Multiplayer Backend', () => {
 
     const hostQuestions = created.data.snapshot.questions as Array<{
       id: string;
+      type: string;
       question: string;
       answer?: string;
-      explanation?: string;
     }>;
     expect(hostQuestions).toHaveLength(50);
-    expect(hostQuestions.find((q) => q.id === 'L01')?.answer).toBe(
-      '15 наурыз 2026 жыл.',
-    );
-    expect(hostQuestions.find((q) => q.id === 'L03')?.answer).toBe('7 жыл.');
-    expect(hostQuestions.find((q) => q.id === 'A01')?.explanation).toContain(
-      'алтын масақ пішінінде',
-    );
-    expect(hostQuestions.find((q) => q.id === 'A08')?.answer).toBe(
-      'Тәуелсіздік монументі.',
-    );
-    expect(hostQuestions.find((q) => q.id === 'A09')?.answer).toBe(
-      'Оралхан Бөкей.',
-    );
-    expect(hostQuestions.find((q) => q.id === 'A10')?.answer).toBe(
-      'Яков Ушанов.',
+    expect(hostQuestions.find((q) => q.id === 'W04')?.type).toBe('video');
+    expect(hostQuestions.find((q) => q.id === 'W04')?.answer).toBe('Ақ түсті.');
+    expect(hostQuestions.find((q) => q.id === 'H02')?.answer).toBe('Миллат.');
+    expect(hostQuestions.find((q) => q.id === 'A01')?.answer).toBe(
+      'Ертіс пен Үлбі.',
     );
 
     const pJoin = await req(`/api/rooms/${code}/join`, {
@@ -361,59 +351,131 @@ describe('Zerde Real-Time Multiplayer Backend', () => {
     const pToken = pJoin.data.credentials.token as string;
 
     const pConn = await connectWs(code, pToken);
+    const projConn = await connectWs(code);
 
     await req(`/api/rooms/${code}/host/start`, {
       method: 'POST',
       token: hostToken,
     });
+
+    // 1. Open video question W04 -> enters video stage first, hides question & answer from players/projector
     await req(`/api/rooms/${code}/host/open-question`, {
       method: 'POST',
       token: hostToken,
-      body: { questionId: 'A01' },
+      body: { questionId: 'W04' },
     });
 
     await waitForCondition(() =>
       pConn.messages.some(
         (m) =>
           (m.snapshot as { session?: { activeQuestionId?: string } })?.session
-            ?.activeQuestionId === 'A01',
+            ?.activeQuestionId === 'W04',
       ),
     );
 
-    // Strictly secret before reveal
-    const playerBefore = await req(`/api/rooms/${code}/state`, { token: pToken });
-    const projBefore = await req(`/api/rooms/${code}/projector`);
-    for (const payload of [playerBefore.data, projBefore.data, pConn.messages]) {
-      const serialized = JSON.stringify(payload);
-      expect(serialized).not.toContain('Күн сәулесі, күннің шұғыласы.');
-      expect(serialized).not.toContain('алтын масақ пішінінде');
-      expect(serialized).not.toContain('Тәуелсіздік монументі.');
-      expect(serialized).not.toContain('Оралхан Бөкей.');
-      expect(serialized).not.toContain('Яков Ушанов.');
-    }
+    const pVideoStage = await req(`/api/rooms/${code}/state`, { token: pToken });
+    const projVideoStage = await req(`/api/rooms/${code}/projector`);
+    expect(pVideoStage.data.session.video.stage).toBe('video');
+    expect(pVideoStage.data.session.buzzerOpen).toBe(false);
+    expect(
+      (
+        pVideoStage.data.questions as Array<{
+          id: string;
+          question: string;
+        }>
+      ).find((q) => q.id === 'W04')?.question,
+    ).toBe('');
+    expect(JSON.stringify(pVideoStage.data)).not.toContain('Ақ түсті.');
+    expect(JSON.stringify(projVideoStage.data)).not.toContain('Ақ түсті.');
 
-    // Reveal A01 -> now both answer and explanation become visible
+    // Non-host RBAC checks for video endpoints
+    const forbiddenVideo = await req(`/api/rooms/${code}/host/video`, {
+      method: 'POST',
+      token: pToken,
+      body: { action: 'play' },
+    });
+    expect(forbiddenVideo.status).toBe(403);
+
+    // 2. Host uploads an MP4 clip via raw upload + Range media endpoint
+    const mockMp4 = Buffer.from('00000018667479706d703432', 'hex');
+    const uploadRes = await fetch(`${baseUrl}/api/rooms/${code}/host/upload-video`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${hostToken}`,
+        'Content-Type': 'video/mp4',
+      },
+      body: mockMp4,
+    });
+    expect(uploadRes.status).toBe(201);
+    const uploadData = (await uploadRes.json()) as { url: string };
+    expect(uploadData.url).toMatch(/^\/api\/media\//);
+
+    const mediaRangeRes = await fetch(`${baseUrl}${uploadData.url}`, {
+      headers: { Range: 'bytes=0-3' },
+    });
+    expect(mediaRangeRes.status).toBe(206);
+
+    // 3. Host attaches uploaded clip & plays video -> Player and Projector sync over WebSocket
+    await req(`/api/rooms/${code}/host/question-video`, {
+      method: 'POST',
+      token: hostToken,
+      body: {
+        questionId: 'W04',
+        video: { sourceKind: 'file', src: uploadData.url, ready: true },
+      },
+    });
+    await req(`/api/rooms/${code}/host/video`, {
+      method: 'POST',
+      token: hostToken,
+      body: { action: 'play', positionSec: 0 },
+    });
+
+    await waitForCondition(() =>
+      projConn.messages.some(
+        (m) =>
+          (m.snapshot as { session?: { video?: { isPlaying?: boolean } } })
+            ?.session?.video?.isPlaying === true,
+      ),
+    );
+
+    // 4. Host finishes clip -> show_question opens question text + buzzer, while answer stays secret
+    await req(`/api/rooms/${code}/host/video`, {
+      method: 'POST',
+      token: hostToken,
+      body: { action: 'show_question' },
+    });
+
+    const pQuestionStage = await req(`/api/rooms/${code}/state`, { token: pToken });
+    expect(pQuestionStage.data.session.video.stage).toBe('question');
+    expect(pQuestionStage.data.session.buzzerOpen).toBe(true);
+    expect(
+      (
+        pQuestionStage.data.questions as Array<{
+          id: string;
+          question: string;
+        }>
+      ).find((q) => q.id === 'W04')?.question,
+    ).toContain('шұлығы қандай түсті');
+    expect(JSON.stringify(pQuestionStage.data)).not.toContain('Ақ түсті.');
+
+    // 5. Host reveals answer -> Player sees 'Ақ түсті.'
     await req(`/api/rooms/${code}/host/reveal`, {
       method: 'POST',
       token: hostToken,
     });
-    const playerAfter = await req(`/api/rooms/${code}/state`, { token: pToken });
-    const projAfter = await req(`/api/rooms/${code}/projector`);
-    for (const payload of [playerAfter.data, projAfter.data]) {
-      const q = (
-        payload.questions as Array<{
-          id: string;
-          isAnswerRevealed: boolean;
-          revealedAnswer: string | null;
-          revealedExplanation: string | null;
-        }>
-      ).find((item) => item.id === 'A01');
-      expect(q?.isAnswerRevealed).toBe(true);
-      expect(q?.revealedAnswer).toBe('Күн сәулесі, күннің шұғыласы.');
-      expect(q?.revealedExplanation).toContain('алтын масақ пішінінде');
-    }
+    const pAfterReveal = await req(`/api/rooms/${code}/state`, { token: pToken });
+    const w04After = (
+      pAfterReveal.data.questions as Array<{
+        id: string;
+        isAnswerRevealed: boolean;
+        revealedAnswer: string | null;
+      }>
+    ).find((q) => q.id === 'W04');
+    expect(w04After?.isAnswerRevealed).toBe(true);
+    expect(w04After?.revealedAnswer).toBe('Ақ түсті.');
 
     pConn.ws.close();
+    projConn.ws.close();
   });
 
   it('enforces rate limiting on excessive invalid code guesses and excessive join floods', async () => {

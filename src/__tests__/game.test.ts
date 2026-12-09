@@ -6,6 +6,7 @@ import {
   INITIAL_QUESTIONS,
   MAX_TEAMS,
   UPDATED_V3_QUESTION_IDS,
+  UPDATED_V4_QUESTION_IDS,
   validateQuestionBank,
 } from '../data/questions';
 import {
@@ -15,6 +16,7 @@ import {
 } from '../store/gameReducer';
 import { computeGameStats, computeRankings } from '../utils/shuffle';
 import { migrateGameState } from '../utils/storage';
+import { parseVideoInputUrl } from '../utils/video';
 
 function startTestGame(mode: 'topics' | 'brainring' = 'topics') {
   const initial = createInitialGameState();
@@ -263,8 +265,8 @@ describe('Updated «Дүниежүзі тарихы» (W01–W10) & Migration', 
       ],
       [
         'W04',
-        'Аустралияның шығыс жағалауын зерттеген әйгілі ағылшын теңізшісі кім?',
-        'Джеймс Кук.',
+        '«Джокер» фильміндегі баспалдақта билейтін көріністе кейіпкердің шұлығы қандай түсті?',
+        'Ақ түсті.',
       ],
       [
         'W05',
@@ -321,7 +323,7 @@ describe('Updated «Дүниежүзі тарихы» (W01–W10) & Migration', 
     expect(others.find((q) => q.id === 'L01')?.answer).toBe('15 наурыз 2026 жыл.');
     expect(others.find((q) => q.id === 'L10')?.answer).toBe('Чек немесе фискалдық чек.');
     expect(others.find((q) => q.id === 'A01')?.answer).toBe(
-      'Күн сәулесі, күннің шұғыласы.',
+      'Ертіс пен Үлбі.',
     );
     expect(others.find((q) => q.id === 'A10')?.answer).toBe('Яков Ушанов.');
   });
@@ -358,7 +360,7 @@ describe('Updated «Дүниежүзі тарихы» (W01–W10) & Migration', 
       'Васко да Гама.',
     );
     expect(migrated.questions.find((q) => q.id === 'A01')?.answer).toBe(
-      'Күн сәулесі, күннің шұғыласы.',
+      'Ертіс пен Үлбі.',
     );
     expect(migrated.questions.find((q) => q.id === 'G01')?.answer).toBe(
       'Экватор.',
@@ -440,11 +442,11 @@ describe('Targeted 6-Question Update & Category 5 Title (v3)', () => {
     expect(byId.get('A01')).toMatchObject({
       id: 'A01',
       category: 'independent-kazakhstan',
-      hint: '32 ШАПАҚ',
-      question: '«32 шапақ» тіркесіндегі «шапақ» сөзі нені білдіреді?',
-      answer: 'Күн сәулесі, күннің шұғыласы.',
-      explanation:
-        'Қазақстанның Мемлекеттік туында алтын масақ пішінінде бейнеленген шапақтар дәулет пен бақуаттылықты білдіреді.',
+      type: 'text',
+      hint: 'ТУҒАН ӨЛКЕ · ӨСКЕМЕН',
+      question:
+        'Өскемен қаласы қай екі өзеннің тоғысқан жерінде орналасқан?',
+      answer: 'Ертіс пен Үлбі.',
       points: 10,
     });
 
@@ -534,8 +536,8 @@ describe('Targeted 6-Question Update & Category 5 Title (v3)', () => {
     expect(migrated.questions.find((q) => q.id === 'A08')?.answer).toBe(
       'Тәуелсіздік монументі.',
     );
-    expect(migrated.questions.find((q) => q.id === 'A01')?.explanation).toContain(
-      'алтын масақ пішінінде',
+    expect(migrated.questions.find((q) => q.id === 'A01')?.answer).toBe(
+      'Ертіс пен Үлбі.',
     );
     expect(migrated.questions.find((q) => q.id === 'L02')?.answer).toBe(
       'Қазақ тілі.',
@@ -547,6 +549,7 @@ describe('Targeted 6-Question Update & Category 5 Title (v3)', () => {
       q.id === 'A08'
         ? {
             ...q,
+            explanation: 'Тест түсіндірмесі.',
             answerImage: {
               src: '/monuments/tauelsizdik.jpg',
               alt: 'Тәуелсіздік монументі',
@@ -558,12 +561,189 @@ describe('Targeted 6-Question Update & Category 5 Title (v3)', () => {
     const res = validateQuestionBank(sample);
     expect(res.valid).toBe(true);
     if (res.valid) {
-      expect(res.questions.find((q) => q.id === 'A01')?.explanation).toContain(
-        'дәулет пен бақуаттылықты',
+      expect(res.questions.find((q) => q.id === 'W04')?.type).toBe('video');
+      expect(res.questions.find((q) => q.id === 'A08')?.explanation).toBe(
+        'Тест түсіндірмесі.',
       );
       expect(res.questions.find((q) => q.id === 'A08')?.answerImage?.src).toBe(
         '/monuments/tauelsizdik.jpg',
       );
     }
+  });
+});
+
+describe('Targeted Cinema, Local Oskemen & Video Questions (v4)', () => {
+  it('keeps all 50 questions (10 per category, 10 points each) and updates W04, H02, A01 accurately', () => {
+    expect(INITIAL_QUESTIONS).toHaveLength(50);
+    expect(INITIAL_QUESTIONS.every((q) => q.points === 10)).toBe(true);
+    for (const cat of CATEGORIES) {
+      expect(INITIAL_QUESTIONS.filter((q) => q.category === cat.id)).toHaveLength(
+        10,
+      );
+    }
+
+    const byId = new Map(INITIAL_QUESTIONS.map((q) => [q.id, q]));
+
+    expect(byId.get('W04')).toMatchObject({
+      id: 'W04',
+      category: 'world-history',
+      type: 'video',
+      hint: 'КИНО · ЗЕЙІНДІЛІК',
+      question:
+        '«Джокер» фильміндегі баспалдақта билейтін көріністе кейіпкердің шұлығы қандай түсті?',
+      answer: 'Ақ түсті.',
+      points: 10,
+    });
+    expect(byId.get('W04')?.video?.ready).toBe(false);
+    expect(byId.get('W04')?.video?.src).toBe('');
+
+    expect(byId.get('H02')).toMatchObject({
+      id: 'H02',
+      category: 'kazakhstan-history',
+      type: 'text',
+      hint: 'ҚАЗАҚ КИНОСЫ · 1963',
+      question: '«Менің атым Қожа» фильміндегі Қожаның анасының есімі кім?',
+      answer: 'Миллат.',
+      points: 10,
+    });
+
+    expect(byId.get('A01')).toMatchObject({
+      id: 'A01',
+      category: 'independent-kazakhstan',
+      type: 'text',
+      hint: 'ТУҒАН ӨЛКЕ · ӨСКЕМЕН',
+      question:
+        'Өскемен қаласы қай екі өзеннің тоғысқан жерінде орналасқан?',
+      answer: 'Ертіс пен Үлбі.',
+      points: 10,
+    });
+  });
+
+  it('keeps all other 47 questions untouched in v4', () => {
+    const v4Set = new Set<string>(UPDATED_V4_QUESTION_IDS);
+    const untouched = INITIAL_QUESTIONS.filter((q) => !v4Set.has(q.id));
+    expect(untouched).toHaveLength(47);
+
+    const byId = new Map(INITIAL_QUESTIONS.map((q) => [q.id, q]));
+    expect(byId.get('W03')?.answer).toBe('Фернан Магеллан.');
+    expect(byId.get('H01')?.answer).toBe('Қазақ хандығының.');
+    expect(byId.get('H03')?.answer).toBe('Ыбырай Алтынсарин.');
+    expect(byId.get('L01')?.answer).toBe('15 наурыз 2026 жыл.');
+    expect(byId.get('L03')?.answer).toBe('7 жыл.');
+    expect(byId.get('A08')?.answer).toBe('Тәуелсіздік монументі.');
+    expect(byId.get('A09')?.answer).toBe('Оралхан Бөкей.');
+    expect(byId.get('A10')?.answer).toBe('Яков Ушанов.');
+  });
+
+  it('parses YouTube, Vimeo, and organizer media file URLs while rejecting unsafe schemes', () => {
+    const yt = parseVideoInputUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+    expect(yt.valid).toBe(true);
+    if (yt.valid) {
+      expect(yt.sourceKind).toBe('embed');
+      expect(yt.provider).toBe('youtube');
+      expect(yt.normalizedSrc).toContain('youtube-nocookie.com/embed/dQw4w9WgXcQ');
+    }
+
+    const ytShort = parseVideoInputUrl('https://youtu.be/dQw4w9WgXcQ');
+    expect(ytShort.valid).toBe(true);
+
+    const vimeo = parseVideoInputUrl('https://vimeo.com/123456789');
+    expect(vimeo.valid).toBe(true);
+    if (vimeo.valid) {
+      expect(vimeo.sourceKind).toBe('embed');
+      expect(vimeo.provider).toBe('vimeo');
+    }
+
+    const fileUrl = parseVideoInputUrl('/videos/joker-stairs.mp4');
+    expect(fileUrl.valid).toBe(true);
+    if (fileUrl.valid) {
+      expect(fileUrl.sourceKind).toBe('file');
+      expect(fileUrl.normalizedSrc).toBe('/videos/joker-stairs.mp4');
+    }
+
+    const bad = parseVideoInputUrl('javascript:alert(1)');
+    expect(bad.valid).toBe(false);
+  });
+
+  it('manages local video question lifecycle (video stage -> play -> pause -> seek -> show_question -> update media)', () => {
+    let state = startTestGame('topics');
+
+    state = gameReducer(state, { type: 'OPEN_QUESTION', questionId: 'W04' });
+    expect(state.activeQuestionId).toBe('W04');
+    expect(state.videoPlayback.stage).toBe('video');
+    expect(state.videoPlayback.isPlaying).toBe(false);
+
+    state = gameReducer(state, { type: 'VIDEO_CONTROL', action: 'play', positionSec: 2 });
+    expect(state.videoPlayback.isPlaying).toBe(true);
+    expect(state.videoPlayback.positionSec).toBe(2);
+
+    state = gameReducer(state, { type: 'VIDEO_CONTROL', action: 'seek', positionSec: 7.5 });
+    expect(state.videoPlayback.positionSec).toBe(7.5);
+
+    state = gameReducer(state, { type: 'VIDEO_CONTROL', action: 'pause', positionSec: 8 });
+    expect(state.videoPlayback.isPlaying).toBe(false);
+    expect(state.videoPlayback.positionSec).toBe(8);
+
+    state = gameReducer(state, { type: 'VIDEO_CONTROL', action: 'show_question' });
+    expect(state.videoPlayback.stage).toBe('question');
+    expect(state.isAnswerRevealed).toBe(false);
+
+    state = gameReducer(state, {
+      type: 'UPDATE_QUESTION_MEDIA',
+      questionId: 'W04',
+      patch: {
+        video: {
+          sourceKind: 'file',
+          src: '/api/media/clip.mp4',
+          ready: true,
+        },
+      },
+    });
+    expect(state.questions.find((q) => q.id === 'W04')?.video?.src).toBe(
+      '/api/media/clip.mp4',
+    );
+  });
+
+  it('migrates v3 saved state to v4 updating W04, H02, A01 without resetting scores or history', () => {
+    const base = startTestGame('topics');
+    const oldV3State = {
+      ...base,
+      version: 3,
+      teams: base.teams.map((t, idx) =>
+        idx === 0 ? { ...t, score: 40 } : t,
+      ),
+      usedQuestionIds: ['W01', 'A08'],
+      questions: base.questions.map((q) =>
+        q.id === 'H02'
+          ? {
+              ...q,
+              hint: '45 ҚАРА СӨЗ',
+              question: 'Old H02',
+              answer: 'Абай Құнанбайұлы.',
+            }
+          : q.id === 'A01'
+            ? {
+                ...q,
+                hint: '32 ШАПАҚ',
+                question: 'Old A01',
+                answer: 'Күн сәулесі.',
+                explanation: 'Old explanation',
+              }
+            : q,
+      ),
+    };
+
+    const migrated = migrateGameState(oldV3State);
+    expect(migrated.version).toBe(CURRENT_STATE_VERSION);
+    expect(migrated.teams[0].score).toBe(40);
+    expect(migrated.usedQuestionIds).toEqual(['W01', 'A08']);
+    expect(migrated.questions.find((q) => q.id === 'W04')?.type).toBe('video');
+    expect(migrated.questions.find((q) => q.id === 'H02')?.answer).toBe('Миллат.');
+    expect(migrated.questions.find((q) => q.id === 'A01')?.answer).toBe(
+      'Ертіс пен Үлбі.',
+    );
+    expect(migrated.questions.find((q) => q.id === 'A08')?.answer).toBe(
+      'Тәуелсіздік монументі.',
+    );
   });
 });

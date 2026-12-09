@@ -10,9 +10,33 @@ const DEFAULT_QUESTIONS = JSON.parse(
   fs.readFileSync(QUESTIONS_BANK_URL, 'utf8'),
 );
 
-export const BANK_VERSION = 3;
+export const BANK_VERSION = 4;
 const DEFAULT_QUESTION_BY_ID = new Map(DEFAULT_QUESTIONS.map((q) => [q.id, q]));
 const V3_UPDATED_IDS = new Set(['L01', 'L03', 'A01', 'A08', 'A09', 'A10']);
+const V4_UPDATED_IDS = new Set(['W04', 'H02', 'A01']);
+
+function createIdleVideoState() {
+  return {
+    stage: 'question',
+    isPlaying: false,
+    positionSec: 0,
+    startedAt: null,
+    syncSeq: 0,
+  };
+}
+
+function createInitialVideoState(qState) {
+  if (qState?.type === 'video') {
+    return {
+      stage: 'video',
+      isPlaying: false,
+      positionSec: Math.max(0, Number(qState.video?.startSeconds) || 0),
+      startedAt: null,
+      syncSeq: 1,
+    };
+  }
+  return createIdleVideoState();
+}
 
 export const MIN_TEAMS = 2;
 export const MAX_TEAMS = 12;
@@ -86,7 +110,19 @@ export class ZerdeRoomStore {
           if (!roomRecord.secretMeta || typeof roomRecord.secretMeta !== 'object') {
             roomRecord.secretMeta = {};
           }
+          if (!roomRecord.session.video) {
+            const activeQ = (roomRecord.questionStates ?? []).find(
+              (q) => q.id === roomRecord.session?.activeQuestionId,
+            );
+            roomRecord.session.video = createInitialVideoState(activeQ);
+          }
           for (const q of roomRecord.questionStates ?? []) {
+            if (!q.type) {
+              q.type = 'text';
+            }
+            if (q.video === undefined) {
+              q.video = null;
+            }
             if (!roomRecord.secretMeta[q.id]) {
               const fresh = DEFAULT_QUESTION_BY_ID.get(q.id);
               if (fresh && fresh.question === q.question) {
@@ -97,18 +133,28 @@ export class ZerdeRoomStore {
               }
             }
           }
-          if ((roomRecord.bankVersion ?? 1) < BANK_VERSION) {
+          const loadedVersion = roomRecord.bankVersion ?? 1;
+          if (loadedVersion < BANK_VERSION) {
             const activeQId = roomRecord.session?.activeQuestionId ?? null;
+            const upgradeIds = new Set();
+            if (loadedVersion < 3) {
+              for (const id of V3_UPDATED_IDS) upgradeIds.add(id);
+            }
+            if (loadedVersion < 4) {
+              for (const id of V4_UPDATED_IDS) upgradeIds.add(id);
+            }
             for (const q of roomRecord.questionStates ?? []) {
               if (
-                V3_UPDATED_IDS.has(q.id) &&
+                upgradeIds.has(q.id) &&
                 !q.isUsed &&
                 activeQId !== q.id
               ) {
                 const fresh = DEFAULT_QUESTION_BY_ID.get(q.id);
                 if (fresh) {
+                  q.type = fresh.type === 'video' ? 'video' : 'text';
                   q.hint = fresh.hint;
                   q.question = fresh.question;
+                  q.video = fresh.video ? { ...fresh.video } : null;
                   q.isAnswerRevealed = false;
                   q.revealedAnswer = null;
                   q.revealedExplanation = null;
@@ -348,8 +394,10 @@ export class ZerdeRoomStore {
     const questionStates = DEFAULT_QUESTIONS.map((q) => ({
       id: q.id,
       category: q.category,
+      type: q.type === 'video' ? 'video' : 'text',
       hint: q.hint,
       question: q.question,
+      video: q.video ? { ...q.video } : null,
       points: 10,
       isUsed: false,
       isAnswerRevealed: false,
@@ -406,6 +454,7 @@ export class ZerdeRoomStore {
         buzzedTeamId: null,
         buzzedParticipantId: null,
         eliminatedTeamIds: [],
+        video: createIdleVideoState(),
       },
       teams,
       participants: [
@@ -849,12 +898,18 @@ export class ZerdeRoomStore {
     record.room.status = 'countdown';
     record.session.countdownEndsAt = now + 3200;
     if (record.room.mode === 'brainring') {
-      record.session.activeQuestionId =
+      const firstId =
         record.session.brainRingQueue[record.session.brainRingIndex] ?? null;
-      record.session.buzzerOpen = true;
+      const firstQ = firstId
+        ? record.questionStates.find((q) => q.id === firstId)
+        : null;
+      record.session.activeQuestionId = firstId;
+      record.session.video = createInitialVideoState(firstQ);
+      record.session.buzzerOpen = record.session.video.stage !== 'video';
     } else {
       record.session.activeQuestionId = null;
       record.session.buzzerOpen = false;
+      record.session.video = createIdleVideoState();
     }
     this.scheduleSave();
     return record;
@@ -878,7 +933,8 @@ export class ZerdeRoomStore {
     record.session.timerIsRunning = false;
     record.session.timerStartedAt = null;
     record.session.timerExpired = false;
-    record.session.buzzerOpen = true;
+    record.session.video = createInitialVideoState(qState);
+    record.session.buzzerOpen = record.session.video.stage !== 'video';
     record.session.buzzedTeamId = null;
     record.session.buzzedParticipantId = null;
     record.session.eliminatedTeamIds = [];
@@ -898,6 +954,139 @@ export class ZerdeRoomStore {
     record.session.buzzedTeamId = null;
     record.session.buzzedParticipantId = null;
     record.session.eliminatedTeamIds = [];
+    record.session.video = createIdleVideoState();
+    this.scheduleSave();
+    return record;
+  }
+
+  controlVideo(token, code, action, positionSec) {
+    const { record } = this.requireHost(token, code);
+    const { session } = record;
+    const now = Date.now();
+    const activeQ = session.activeQuestionId
+      ? record.questionStates.find((q) => q.id === session.activeQuestionId)
+      : null;
+
+    if (!session.video) {
+      session.video = createInitialVideoState(activeQ);
+    }
+
+    const seq = (session.video.syncSeq ?? 0) + 1;
+
+    if (action === 'play') {
+      const pos =
+        typeof positionSec === 'number' && Number.isFinite(positionSec)
+          ? Math.max(0, positionSec)
+          : session.video.positionSec;
+      session.video = {
+        ...session.video,
+        stage: 'video',
+        isPlaying: true,
+        positionSec: pos,
+        startedAt: now,
+        syncSeq: seq,
+      };
+    } else if (action === 'pause') {
+      const computedPos =
+        typeof positionSec === 'number' && Number.isFinite(positionSec)
+          ? Math.max(0, positionSec)
+          : session.video.isPlaying && session.video.startedAt !== null
+            ? Math.max(
+                0,
+                session.video.positionSec +
+                  (now - session.video.startedAt) / 1000,
+              )
+            : session.video.positionSec;
+      session.video = {
+        ...session.video,
+        isPlaying: false,
+        positionSec: computedPos,
+        startedAt: null,
+        syncSeq: seq,
+      };
+    } else if (action === 'seek') {
+      session.video = {
+        ...session.video,
+        positionSec: Math.max(0, Number(positionSec) || 0),
+        startedAt: session.video.isPlaying ? now : null,
+        syncSeq: seq,
+      };
+    } else if (action === 'show_question') {
+      session.video = {
+        ...session.video,
+        stage: 'question',
+        isPlaying: false,
+        startedAt: null,
+        syncSeq: seq,
+      };
+      if (activeQ && !activeQ.isUsed && !activeQ.isAnswerRevealed) {
+        session.buzzerOpen = true;
+      }
+    } else if (action === 'show_video') {
+      if (session.timerIsRunning) {
+        session.timerRemaining = this.getComputedRemaining(session);
+        session.timerIsRunning = false;
+        session.timerStartedAt = null;
+      }
+      session.buzzerOpen = false;
+      session.video = {
+        stage: 'video',
+        isPlaying: false,
+        positionSec: Math.max(0, Number(activeQ?.video?.startSeconds) || 0),
+        startedAt: null,
+        syncSeq: seq,
+      };
+    }
+
+    this.scheduleSave();
+    return record;
+  }
+
+  updateQuestionMedia(token, code, questionId, patch) {
+    const { record } = this.requireHost(token, code);
+    const qState = record.questionStates.find((q) => q.id === questionId);
+    if (!qState) {
+      throw new ApiError(404, 'QUESTION_NOT_FOUND', 'Сұрақ табылмады.');
+    }
+
+    if (patch?.video === null) {
+      qState.video = null;
+    } else if (patch?.video && typeof patch.video === 'object') {
+      qState.video = {
+        sourceKind: patch.video.sourceKind === 'embed' ? 'embed' : 'file',
+        src: String(patch.video.src ?? '').trim(),
+        ...(typeof patch.video.startSeconds === 'number' &&
+        Number.isFinite(patch.video.startSeconds)
+          ? { startSeconds: Math.max(0, patch.video.startSeconds) }
+          : {}),
+        ...(typeof patch.video.endSeconds === 'number' &&
+        Number.isFinite(patch.video.endSeconds)
+          ? { endSeconds: Math.max(0, patch.video.endSeconds) }
+          : {}),
+        ...(typeof patch.video.title === 'string' && patch.video.title.trim()
+          ? { title: patch.video.title.trim() }
+          : {}),
+        ready: Boolean(patch.video.ready ?? String(patch.video.src ?? '').trim()),
+        ...(typeof patch.video.fallbackNote === 'string' &&
+        patch.video.fallbackNote.trim()
+          ? { fallbackNote: patch.video.fallbackNote.trim() }
+          : {}),
+      };
+    }
+
+    if (typeof patch?.hint === 'string') {
+      qState.hint = patch.hint.trim();
+    }
+    if (typeof patch?.question === 'string' && patch.question.trim()) {
+      qState.question = patch.question.trim();
+    }
+    if (typeof patch?.answer === 'string' && patch.answer.trim()) {
+      record.secretBank[questionId] = patch.answer.trim();
+      if (qState.isAnswerRevealed) {
+        qState.revealedAnswer = record.secretBank[questionId];
+      }
+    }
+
     this.scheduleSave();
     return record;
   }
@@ -1036,7 +1225,12 @@ export class ZerdeRoomStore {
 
     session.brainRingIndex = nextIdx;
     session.activeQuestionId = nextQuestionId;
-    session.buzzerOpen = Boolean(nextQuestionId);
+    const nextQ = nextQuestionId
+      ? questionStates.find((q) => q.id === nextQuestionId)
+      : null;
+    session.video = createInitialVideoState(nextQ);
+    session.buzzerOpen =
+      Boolean(nextQuestionId) && session.video.stage !== 'video';
   }
 
   awardQuestion(token, code, teamId) {
@@ -1091,6 +1285,7 @@ export class ZerdeRoomStore {
     } else {
       record.session.activeQuestionId = null;
       record.session.buzzerOpen = false;
+      record.session.video = createIdleVideoState();
     }
 
     record.session.buzzedTeamId = null;
@@ -1143,6 +1338,7 @@ export class ZerdeRoomStore {
     } else {
       record.session.activeQuestionId = null;
       record.session.buzzerOpen = false;
+      record.session.video = createIdleVideoState();
     }
 
     record.session.buzzedTeamId = null;
@@ -1189,7 +1385,8 @@ export class ZerdeRoomStore {
       ) {
         record.session.brainRingIndex = previousBrainRingIndex;
         record.session.activeQuestionId = questionId;
-        record.session.buzzerOpen = true;
+        record.session.video = createInitialVideoState(qState);
+        record.session.buzzerOpen = record.session.video.stage !== 'video';
       }
     }
 
@@ -1260,11 +1457,17 @@ export class ZerdeRoomStore {
       record.questionStates.map((q) => q.id),
     );
     record.session.brainRingIndex = 0;
-    record.session.activeQuestionId =
+    const firstId =
       record.room.mode === 'brainring'
         ? (record.session.brainRingQueue[0] ?? null)
         : null;
-    record.session.buzzerOpen = record.room.mode === 'brainring';
+    const firstQ = firstId
+      ? record.questionStates.find((q) => q.id === firstId)
+      : null;
+    record.session.activeQuestionId = firstId;
+    record.session.video = createInitialVideoState(firstQ);
+    record.session.buzzerOpen =
+      record.room.mode === 'brainring' && record.session.video.stage !== 'video';
     record.session.buzzedTeamId = null;
     record.session.buzzedParticipantId = null;
     record.session.eliminatedTeamIds = [];
@@ -1284,6 +1487,7 @@ export class ZerdeRoomStore {
     record.session.timerIsRunning = false;
     record.session.timerStartedAt = null;
     record.session.buzzerOpen = false;
+    record.session.video = createIdleVideoState();
     this.scheduleSave();
     return record;
   }
@@ -1328,15 +1532,23 @@ export class ZerdeRoomStore {
         buzzedParticipantId: session.buzzedParticipantId,
         buzzedParticipantName: buzzedPart?.name ?? null,
         eliminatedTeamIds: [...session.eliminatedTeamIds],
+        video: session.video ? { ...session.video } : createIdleVideoState(),
       },
       teams: record.teams.map((t) => ({ ...t })),
       participants: record.participants.map((p) => ({ ...p })),
       questions: record.questionStates.map((q) => {
+        const isActiveVideoStage =
+          session.activeQuestionId === q.id &&
+          q.type === 'video' &&
+          session.video?.stage === 'video';
+
         const publicQ = {
           id: q.id,
           category: q.category,
+          type: q.type === 'video' ? 'video' : 'text',
           hint: q.hint,
-          question: q.question,
+          question: !isHost && isActiveVideoStage ? '' : q.question,
+          video: q.video ? { ...q.video } : null,
           points: 10,
           isUsed: q.isUsed,
           isAnswerRevealed: q.isAnswerRevealed,

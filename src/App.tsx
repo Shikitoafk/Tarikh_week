@@ -105,6 +105,18 @@ const ZerdeStage: React.FC = () => {
     ? snapshot.session.activeQuestionId
     : state.activeQuestionId;
 
+  const activePlayback = snapshot
+    ? snapshot.session.video
+    : state.videoPlayback;
+  const activeIsVideoStage =
+    Boolean(activeQuestionId) &&
+    (snapshot
+      ? snapshot.questions.find((q) => q.id === activeQuestionId)?.type ===
+        'video'
+      : state.questions.find((q) => q.id === activeQuestionId)?.type ===
+        'video') &&
+    activePlayback?.stage === 'video';
+
   const modalBlocking =
     isHostPanelOpen ||
     isRulesOpen ||
@@ -116,7 +128,14 @@ const ZerdeStage: React.FC = () => {
     () => ({
       enabled: isHostControlsAllowed,
       onToggleTimer: () => {
-        if (!isGameActive || !activeQuestionId || modalBlocking) return;
+        if (
+          !isGameActive ||
+          !activeQuestionId ||
+          modalBlocking ||
+          activeIsVideoStage
+        ) {
+          return;
+        }
         if (snapshot) {
           void controlTimer(
             snapshot.session.timerIsRunning ? 'pause' : 'start',
@@ -128,12 +147,26 @@ const ZerdeStage: React.FC = () => {
         }
       },
       onResetTimer: () => {
-        if (!isGameActive || !activeQuestionId || modalBlocking) return;
+        if (
+          !isGameActive ||
+          !activeQuestionId ||
+          modalBlocking ||
+          activeIsVideoStage
+        ) {
+          return;
+        }
         if (snapshot) void controlTimer('reset');
         else dispatch({ type: 'TIMER_RESET' });
       },
       onToggleAnswer: () => {
-        if (!isGameActive || !activeQuestionId || modalBlocking) return;
+        if (
+          !isGameActive ||
+          !activeQuestionId ||
+          modalBlocking ||
+          activeIsVideoStage
+        ) {
+          return;
+        }
         if (snapshot) {
           const activeQ = snapshot.questions.find(
             (q) => q.id === activeQuestionId,
@@ -230,6 +263,7 @@ const ZerdeStage: React.FC = () => {
       isHostControlsAllowed,
       isGameActive,
       activeQuestionId,
+      activeIsVideoStage,
       modalBlocking,
       snapshot,
       state.timer.isRunning,

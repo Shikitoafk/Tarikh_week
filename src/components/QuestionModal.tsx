@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  Film,
   Pause,
   Play,
   RotateCcw,
@@ -15,12 +16,15 @@ import {
 import { CATEGORIES } from '../data/questions';
 import { useMultiplayer } from '../realtime/MultiplayerContext';
 import { useGame } from '../store/GameContext';
+import type { QuestionVideoMedia } from '../types/game';
 import { soundEngine } from '../utils/sound';
+import { createIdleVideoPlayback, JOKER_SUIT_ALTERNATIVE } from '../utils/video';
 import { BuzzAlertBanner } from './BuzzAlertBanner';
 import { CornerOrnament, OrnamentDivider } from './KazakhOrnament';
 import { QuestionVisualBadge } from './QuestionVisualBadge';
 import { RevealedAnswerMedia } from './RevealedAnswerMedia';
 import { TimerRing } from './TimerRing';
+import { VideoQuestionPlayer } from './VideoQuestionPlayer';
 
 export const QuestionModal: React.FC = () => {
   const { state, dispatch, isProjector, showToast } = useGame();
@@ -28,9 +32,13 @@ export const QuestionModal: React.FC = () => {
     snapshot,
     liveTimerRemaining,
     liveTimerExpired,
+    serverOffsetMs,
     closeQuestion,
     setBuzzerOpen,
     controlTimer,
+    controlVideo,
+    updateQuestionMedia,
+    uploadQuestionVideo,
     revealAnswer,
     hideAnswer,
     rejectBuzz,
@@ -111,6 +119,52 @@ export const QuestionModal: React.FC = () => {
         expired: liveTimerExpired,
       }
     : state.timer;
+
+  const isVideoQuestion = activeQuestion.type === 'video';
+  const videoPlayback = snapshot
+    ? snapshot.session.video
+    : state.videoPlayback ?? createIdleVideoPlayback();
+  const isVideoStage = isVideoQuestion && videoPlayback.stage === 'video';
+
+  const handleVideoControl = (
+    action: 'play' | 'pause' | 'seek' | 'show_question' | 'show_video',
+    positionSec?: number,
+  ) => {
+    if (isReadOnly) return;
+    if (isMp) {
+      void controlVideo(action, positionSec);
+    } else {
+      dispatch({ type: 'VIDEO_CONTROL', action, positionSec });
+    }
+  };
+
+  const handleAttachVideo = async (video: QuestionVideoMedia) => {
+    if (isReadOnly) return;
+    if (isMp) {
+      await updateQuestionMedia(activeQuestion.id, { video });
+    } else {
+      dispatch({
+        type: 'UPDATE_QUESTION_MEDIA',
+        questionId: activeQuestion.id,
+        patch: { video },
+      });
+    }
+    showToast('Видеоүзінді сұраққа бекітілді', 'gold');
+  };
+
+  const handleApplyJokerSuitAlternative = async () => {
+    if (isReadOnly) return;
+    if (isMp) {
+      await updateQuestionMedia(activeQuestion.id, JOKER_SUIT_ALTERNATIVE);
+    } else {
+      dispatch({
+        type: 'UPDATE_QUESTION_MEDIA',
+        questionId: activeQuestion.id,
+        patch: JOKER_SUIT_ALTERNATIVE,
+      });
+    }
+    showToast('Сұрақ «костюм түсі» нұсқасына ауыстырылды', 'gold');
+  };
 
   const buzzedTeam = snapshot?.session.buzzedTeamId
     ? teams.find((t) => t.id === snapshot.session.buzzedTeamId) ?? null
@@ -206,6 +260,12 @@ export const QuestionModal: React.FC = () => {
                 <span className="rounded-lg border border-[#E9BC64]/45 bg-[#E9BC64]/15 px-3 py-1 font-broadcast text-xs font-extrabold text-[#E9BC64]">
                   10 БАЛЛ
                 </span>
+                {isVideoQuestion && (
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-[#10C5C7]/45 bg-[#10C5C7]/12 px-2.5 py-1 font-broadcast text-xs font-extrabold text-[#10C5C7]">
+                    <Film className="h-3.5 w-3.5" />
+                    ВИДЕОСҰРАҚ
+                  </span>
+                )}
                 <span className="font-broadcast text-xs font-bold text-[#9BB0CE]">
                   #{activeQuestion.id}
                 </span>
@@ -232,90 +292,135 @@ export const QuestionModal: React.FC = () => {
             )}
           </div>
 
-          {/* Main Content: Hint + Question + Timer */}
-          <div className="mt-5 grid items-center gap-6 lg:grid-cols-[1fr_auto]">
-            <motion.div
-              layout={!state.simplifiedEffects}
-              className="space-y-4 text-center lg:text-left"
-            >
+          {/* Step 2: Synchronized Video Fragment Stage OR Step 3: Question + Timer */}
+          {isVideoStage ? (
+            <div className="mt-5 space-y-4">
               {activeQuestion.hint && (
-                <motion.div
-                  initial={
-                    state.simplifiedEffects ? false : { opacity: 0, y: 10 }
-                  }
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.08, duration: 0.35 }}
-                  className="inline-block max-w-full"
-                >
+                <div className="text-center lg:text-left">
                   <div className="text-[11px] font-bold tracking-[0.26em] text-[#9BB0CE] uppercase">
                     Ассоциация · Бағыт
                   </div>
-                  <div className="font-broadcast mt-1 text-2xl font-black tracking-[0.08em] text-[#E9BC64] uppercase drop-shadow-[0_4px_20px_rgba(233,188,100,0.28)] sm:text-3xl lg:text-4xl">
+                  <div className="font-broadcast mt-1 text-xl font-black tracking-[0.08em] text-[#E9BC64] uppercase sm:text-2xl">
                     {activeQuestion.hint}
                   </div>
-                  <div className="mx-auto mt-2 h-[2px] w-24 bg-gradient-to-r from-[#E9BC64] to-[#10C5C7] lg:mx-0" />
-                </motion.div>
-              )}
-
-              <motion.h2
-                layout={!state.simplifiedEffects}
-                className={`font-sans-ui text-xl leading-snug font-bold text-[#F4F7FB] sm:text-3xl ${
-                  isReadOnly
-                    ? 'lg:text-[2.6rem] lg:leading-[1.24]'
-                    : 'lg:text-[2.15rem] lg:leading-[1.28]'
-                }`}
-              >
-                {activeQuestion.question}
-              </motion.h2>
-            </motion.div>
-
-            {/* Timer Column */}
-            <div className="flex flex-col items-center gap-3 rounded-2xl border border-white/10 bg-[#091326]/70 px-6 py-4">
-              <TimerRing timer={timerState} size="md" />
-
-              {!isReadOnly && (
-                <div className="flex items-center gap-2">
-                  {timerState.isRunning ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (isMp) void controlTimer('pause');
-                        else dispatch({ type: 'TIMER_PAUSE' });
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#E9BC64]/50 bg-[#E9BC64]/15 px-3.5 py-2 text-xs font-bold text-[#E9BC64] transition hover:bg-[#E9BC64]/25"
-                    >
-                      <Pause className="h-3.5 w-3.5" />
-                      Кідірту
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (isMp) void controlTimer('start');
-                        else dispatch({ type: 'TIMER_START' });
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#10C5C7] px-3.5 py-2 text-xs font-extrabold text-[#091326] transition hover:bg-[#27dcde]"
-                    >
-                      <Play className="h-3.5 w-3.5 fill-current" />
-                      Бастау
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isMp) void controlTimer('reset');
-                      else dispatch({ type: 'TIMER_RESET' });
-                    }}
-                    title="Таймерді қайта бастау (R)"
-                    className="rounded-xl border border-white/12 bg-white/5 p-2 text-[#D6E2F3] transition hover:border-white/30"
-                  >
-                    <RotateCcw className="h-4 w-4" />
-                  </button>
                 </div>
               )}
+
+              <VideoQuestionPlayer
+                questionId={activeQuestion.id}
+                video={activeQuestion.video}
+                playback={videoPlayback}
+                serverOffsetMs={serverOffsetMs}
+                isHost={!isReadOnly}
+                isMultiplayer={isMp}
+                onControl={handleVideoControl}
+                onAttachVideo={handleAttachVideo}
+                onUploadVideoFile={isMp ? uploadQuestionVideo : undefined}
+                onApplyJokerSuitAlternative={
+                  activeQuestion.id === 'W04'
+                    ? handleApplyJokerSuitAlternative
+                    : undefined
+                }
+              />
             </div>
-          </div>
+          ) : (
+            <div className="mt-5 grid items-center gap-6 lg:grid-cols-[1fr_auto]">
+              <motion.div
+                layout={!state.simplifiedEffects}
+                className="space-y-4 text-center lg:text-left"
+              >
+                {activeQuestion.hint && (
+                  <motion.div
+                    initial={
+                      state.simplifiedEffects ? false : { opacity: 0, y: 10 }
+                    }
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.08, duration: 0.35 }}
+                    className="inline-block max-w-full"
+                  >
+                    <div className="text-[11px] font-bold tracking-[0.26em] text-[#9BB0CE] uppercase">
+                      Ассоциация · Бағыт
+                    </div>
+                    <div className="font-broadcast mt-1 text-2xl font-black tracking-[0.08em] text-[#E9BC64] uppercase drop-shadow-[0_4px_20px_rgba(233,188,100,0.28)] sm:text-3xl lg:text-4xl">
+                      {activeQuestion.hint}
+                    </div>
+                    <div className="mx-auto mt-2 h-[2px] w-24 bg-gradient-to-r from-[#E9BC64] to-[#10C5C7] lg:mx-0" />
+                  </motion.div>
+                )}
+
+                <motion.h2
+                  layout={!state.simplifiedEffects}
+                  className={`font-sans-ui text-xl leading-snug font-bold text-[#F4F7FB] sm:text-3xl ${
+                    isReadOnly
+                      ? 'lg:text-[2.6rem] lg:leading-[1.24]'
+                      : 'lg:text-[2.15rem] lg:leading-[1.28]'
+                  }`}
+                >
+                  {activeQuestion.question}
+                </motion.h2>
+
+                {isVideoQuestion && !isReadOnly && (
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => handleVideoControl('show_video')}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#10C5C7]/45 bg-[#10C5C7]/10 px-3.5 py-1.5 text-xs font-bold text-[#10C5C7] transition hover:bg-[#10C5C7]/20"
+                    >
+                      <Film className="h-3.5 w-3.5" />
+                      Видеоны қайта көру
+                    </button>
+                  </div>
+                )}
+              </motion.div>
+
+              {/* Timer Column */}
+              <div className="flex flex-col items-center gap-3 rounded-2xl border border-white/10 bg-[#091326]/70 px-6 py-4">
+                <TimerRing timer={timerState} size="md" />
+
+                {!isReadOnly && (
+                  <div className="flex items-center gap-2">
+                    {timerState.isRunning ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isMp) void controlTimer('pause');
+                          else dispatch({ type: 'TIMER_PAUSE' });
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#E9BC64]/50 bg-[#E9BC64]/15 px-3.5 py-2 text-xs font-bold text-[#E9BC64] transition hover:bg-[#E9BC64]/25"
+                      >
+                        <Pause className="h-3.5 w-3.5" />
+                        Кідірту
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isMp) void controlTimer('start');
+                          else dispatch({ type: 'TIMER_START' });
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#10C5C7] px-3.5 py-2 text-xs font-extrabold text-[#091326] transition hover:bg-[#27dcde]"
+                      >
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        Бастау
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isMp) void controlTimer('reset');
+                        else dispatch({ type: 'TIMER_RESET' });
+                      }}
+                      title="Таймерді қайта бастау (R)"
+                      className="rounded-xl border border-white/12 bg-white/5 p-2 text-[#D6E2F3] transition hover:border-white/30"
+                    >
+                      <RotateCcw className="h-4 w-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* First Buzz Winner Banner (Multiplayer) */}
           {buzzedTeam && (
@@ -371,8 +476,8 @@ export const QuestionModal: React.FC = () => {
             )}
           </AnimatePresence>
 
-          {/* Host Controls Footer */}
-          {!isReadOnly && (
+          {/* Host Controls Footer (shown after video stage completes) */}
+          {!isReadOnly && !isVideoStage && (
             <>
               <OrnamentDivider className="my-6" tone="cyan" />
 

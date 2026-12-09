@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { INITIAL_QUESTIONS } from '../data/questions';
 import type { CategoryId, GameMode, Team, TimerDuration } from '../types/game';
+import { createIdleVideoPlayback } from '../utils/video';
 import type {
   AssignmentMode,
   BuzzSubmitResult,
@@ -135,8 +136,10 @@ async function fetchRoomSnapshot(
     const base: PublicQuestion = {
       id: q.question_id,
       category: q.category as CategoryId,
+      type: matched?.type === 'video' ? 'video' : 'text',
       hint: q.hint,
       question: q.question_text,
+      video: matched?.video ? matched.video : null,
       points: 10,
       isUsed: Boolean(q.is_used),
       isAnswerRevealed: isRevealed,
@@ -224,6 +227,7 @@ async function fetchRoomSnapshot(
       eliminatedTeamIds: Array.isArray(s.eliminated_team_ids)
         ? s.eliminated_team_ids
         : [],
+      video: createIdleVideoPlayback(),
     },
     teams,
     participants,
@@ -466,6 +470,18 @@ export const supabaseTransport: MultiplayerTransport = {
     });
     if (error) throw new Error(error.message);
     return fetchRoomSnapshot(credentials.roomId, 'HOST', credentials.participantId);
+  },
+
+  async controlVideo(credentials) {
+    return fetchRoomSnapshot(credentials.roomId, 'HOST', credentials.participantId);
+  },
+
+  async updateQuestionMedia() {
+    throw new Error('Supabase режимінде видео параметрлерін өңдеу қолдау көрсетілмейді.');
+  },
+
+  async uploadQuestionVideo() {
+    throw new Error('Видео файлды жүктеу үшін Node сервері қажет.');
   },
 
   async revealAnswer(credentials) {

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Check, Minus, Trophy } from 'lucide-react';
+import { Check, Film, Minus, Trophy } from 'lucide-react';
 import { CATEGORIES } from '../data/questions';
 import { useMultiplayer } from '../realtime/MultiplayerContext';
 import { useGame } from '../store/GameContext';
@@ -199,6 +199,14 @@ export const TopicsBoard: React.FC = () => {
                             </div>
                           ) : (
                             <>
+                              {question.type === 'video' && (
+                                <span
+                                  title="Видеосұрақ"
+                                  className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded bg-[#10C5C7]/20 text-[#10C5C7]"
+                                >
+                                  <Film className="h-2.5 w-2.5" />
+                                </span>
+                              )}
                               <span className="font-broadcast text-xl font-extrabold tracking-tight tabular-nums text-[#E9BC64] sm:text-2xl xl:text-[1.7rem]">
                                 10
                               </span>

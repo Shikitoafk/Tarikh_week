@@ -409,26 +409,24 @@ describe('Zerde School Event Scenario (4 teams × 3 players = 12, Restart Persis
 
     const qs = hostState.data.questions as Array<{
       id: string;
+      type: string;
       isUsed: boolean;
       question: string;
       answer?: string;
-      explanation?: string;
     }>;
     // Already-used L01 stays untouched so history remains consistent
     expect(qs.find((q) => q.id === 'L01')?.isUsed).toBe(true);
     expect(qs.find((q) => q.id === 'L01')?.question).toBe(
       'Қазақстанның Ата Заңы қалай аталады?',
     );
-    // Unused v3 cards are automatically upgraded
+    // Unused v3/v4 cards are automatically upgraded
+    expect(qs.find((q) => q.id === 'W04')?.type).toBe('video');
+    expect(qs.find((q) => q.id === 'W04')?.answer).toBe('Ақ түсті.');
+    expect(qs.find((q) => q.id === 'H02')?.answer).toBe('Миллат.');
     expect(qs.find((q) => q.id === 'A01')?.question).toBe(
-      '«32 шапақ» тіркесіндегі «шапақ» сөзі нені білдіреді?',
+      'Өскемен қаласы қай екі өзеннің тоғысқан жерінде орналасқан?',
     );
-    expect(qs.find((q) => q.id === 'A01')?.answer).toBe(
-      'Күн сәулесі, күннің шұғыласы.',
-    );
-    expect(qs.find((q) => q.id === 'A01')?.explanation).toContain(
-      'алтын масақ пішінінде',
-    );
+    expect(qs.find((q) => q.id === 'A01')?.answer).toBe('Ертіс пен Үлбі.');
     expect(qs.find((q) => q.id === 'A08')?.answer).toBe(
       'Тәуелсіздік монументі.',
     );
@@ -439,7 +437,7 @@ describe('Zerde School Event Scenario (4 teams × 3 players = 12, Restart Persis
     });
     expect(pState.status).toBe(200);
     expect(JSON.stringify(pState.data)).not.toContain('Тәуелсіздік монументі.');
-    expect(JSON.stringify(pState.data)).not.toContain('алтын масақ пішінінде');
+    expect(JSON.stringify(pState.data)).not.toContain('Ертіс пен Үлбі.');
 
     // Reveal A01 works on upgraded room
     await api(baseUpgraded, `/api/rooms/${code}/host/open-question`, {
@@ -458,11 +456,9 @@ describe('Zerde School Event Scenario (4 teams × 3 players = 12, Restart Persis
       pRevealed.data.questions as Array<{
         id: string;
         revealedAnswer: string | null;
-        revealedExplanation: string | null;
       }>
     ).find((q) => q.id === 'A01');
-    expect(a01Revealed?.revealedAnswer).toBe('Күн сәулесі, күннің шұғыласы.');
-    expect(a01Revealed?.revealedExplanation).toContain('алтын масақ пішінінде');
+    expect(a01Revealed?.revealedAnswer).toBe('Ертіс пен Үлбі.');
 
     await srvUpgraded.close();
   });

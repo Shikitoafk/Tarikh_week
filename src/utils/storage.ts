@@ -2,18 +2,33 @@ import {
   CURRENT_STATE_VERSION,
   INITIAL_QUESTIONS,
   UPDATED_V3_QUESTION_IDS,
+  UPDATED_V4_QUESTION_IDS,
   validateQuestionBank,
 } from '../data/questions';
 import type { GameState, Question } from '../types/game';
 import { computeGameStats, computeRankings } from './shuffle';
+import { createIdleVideoPlayback } from './video';
 
 export const ACTIVE_STATE_KEY = 'zerde_active_state_v1';
 export const SAVED_SESSION_KEY = 'zerde_saved_session_v1';
 
 export function migrateGameState(state: GameState): GameState {
   const version = state.version ?? 1;
+  const baseVideoPlayback = state.videoPlayback
+    ? {
+        ...state.videoPlayback,
+        isPlaying: false,
+        startedAt: null,
+      }
+    : createIdleVideoPlayback();
+
   if (version >= CURRENT_STATE_VERSION) {
-    return state;
+    return state.videoPlayback
+      ? state
+      : {
+          ...state,
+          videoPlayback: baseVideoPlayback,
+        };
   }
 
   const updatesById = new Map<string, Question>();
@@ -35,14 +50,28 @@ export function migrateGameState(state: GameState): GameState {
     }
   }
 
-  const migratedQuestions = state.questions.map(
-    (q) => updatesById.get(q.id) ?? q,
-  );
+  if (version < 4) {
+    const v4Set = new Set<string>(UPDATED_V4_QUESTION_IDS);
+    for (const q of INITIAL_QUESTIONS) {
+      if (v4Set.has(q.id)) {
+        updatesById.set(q.id, q);
+      }
+    }
+  }
+
+  const migratedQuestions = state.questions.map((q) => {
+    const updated = updatesById.get(q.id) ?? q;
+    return {
+      ...updated,
+      type: updated.type === 'video' ? ('video' as const) : ('text' as const),
+    };
+  });
 
   return {
     ...state,
     version: CURRENT_STATE_VERSION,
     questions: migratedQuestions,
+    videoPlayback: baseVideoPlayback,
   };
 }
 

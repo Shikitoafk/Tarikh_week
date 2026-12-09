@@ -12,6 +12,28 @@ export interface CategoryMeta {
   order: number;
 }
 
+export type QuestionType = 'text' | 'video';
+export type VideoSourceKind = 'file' | 'embed';
+export type QuestionStage = 'video' | 'question';
+
+export interface QuestionVideoMedia {
+  sourceKind: VideoSourceKind;
+  src: string;
+  startSeconds?: number;
+  endSeconds?: number;
+  title?: string;
+  ready?: boolean;
+  fallbackNote?: string;
+}
+
+export interface VideoPlaybackState {
+  stage: QuestionStage;
+  isPlaying: boolean;
+  positionSec: number;
+  startedAt: number | null;
+  syncSeq: number;
+}
+
 export interface QuestionAnswerImage {
   src: string;
   alt: string;
@@ -25,6 +47,8 @@ export interface Question {
   hint: string;
   question: string;
   answer: string;
+  type?: QuestionType;
+  video?: QuestionVideoMedia;
   explanation?: string;
   answerImage?: QuestionAnswerImage;
   points: 10;
@@ -126,6 +150,7 @@ export interface GameState {
   buzzedTeamId: string | null;
   eliminatedTeamIdsForQuestion: string[];
   timer: TimerState;
+  videoPlayback: VideoPlaybackState;
   history: HistoryEntry[];
   soundEnabled: boolean;
   simplifiedEffects: boolean;

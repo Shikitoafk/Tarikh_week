@@ -3,6 +3,7 @@ import {
   Award,
   BookOpen,
   Compass,
+  Film,
   Globe,
   Landmark,
   Music2,
@@ -10,6 +11,7 @@ import {
   Sparkles,
   Sun,
   Trophy,
+  Waves,
 } from 'lucide-react';
 import type { CategoryId } from '../types/game';
 
@@ -25,39 +27,6 @@ export const QuestionVisualBadge: React.FC<QuestionVisualBadgeProps> = ({
   questionId,
   category,
 }) => {
-  if (questionId === 'A01') {
-    // 32-ray golden sun emblem for Kazakhstan State Flag
-    return (
-      <div
-        className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-[#E9BC64]/45 bg-[#091326]/80 shadow-inner"
-        title="32 шапақ"
-      >
-        <svg viewBox="0 0 64 64" className="h-12 w-12" fill="none">
-          <circle cx="32" cy="32" r="11" fill="#E9BC64" />
-          {Array.from({ length: 32 }).map((_, i) => {
-            const angle = (i * Math.PI * 2) / 32;
-            const x1 = 32 + Math.cos(angle) * 14;
-            const y1 = 32 + Math.sin(angle) * 14;
-            const x2 = 32 + Math.cos(angle) * 24;
-            const y2 = 32 + Math.sin(angle) * 24;
-            return (
-              <line
-                key={i}
-                x1={x1.toFixed(1)}
-                y1={y1.toFixed(1)}
-                x2={x2.toFixed(1)}
-                y2={y2.toFixed(1)}
-                stroke="#E9BC64"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-            );
-          })}
-        </svg>
-      </div>
-    );
-  }
-
   if (questionId === 'G01') {
     return (
       <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-[#10C5C7]/40 bg-[#091326]/80">
@@ -97,13 +66,14 @@ export const QuestionVisualBadge: React.FC<QuestionVisualBadgeProps> = ({
     W01: <Compass className="h-6 w-6 text-[#10C5C7]" />,
     W02: <Compass className="h-6 w-6 text-[#10C5C7]" />,
     W03: <Compass className="h-6 w-6 text-[#10C5C7]" />,
-    W04: <Compass className="h-6 w-6 text-[#10C5C7]" />,
+    W04: <Film className="h-6 w-6 text-[#10C5C7]" />,
     W07: <Trophy className="h-6 w-6 text-[#E9BC64]" />,
+    A01: <Waves className="h-6 w-6 text-[#10C5C7]" />,
     A02: <Music2 className="h-6 w-6 text-[#E9BC64]" />,
     A03: <Sparkles className="h-6 w-6 text-[#E9BC64]" />,
     A06: <Trophy className="h-6 w-6 text-[#E9BC64]" />,
     A07: <Trophy className="h-6 w-6 text-[#E9BC64]" />,
-    H02: <BookOpen className="h-6 w-6 text-[#E9BC64]" />,
+    H02: <Film className="h-6 w-6 text-[#E9BC64]" />,
     H03: <BookOpen className="h-6 w-6 text-[#E9BC64]" />,
     L01: <Scale className="h-6 w-6 text-[#E9BC64]" />,
     L03: <Scale className="h-6 w-6 text-[#E9BC64]" />,

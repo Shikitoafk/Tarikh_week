@@ -7,6 +7,7 @@ import {
   Edit3,
   Eye,
   EyeOff,
+  Film,
   History,
   Laptop,
   Lock,
@@ -35,8 +36,9 @@ import {
 } from '../data/questions';
 import { useMultiplayer } from '../realtime/MultiplayerContext';
 import { useGame } from '../store/GameContext';
-import type { CategoryId, Question, Team } from '../types/game';
+import type { CategoryId, Question, QuestionVideoMedia, Team } from '../types/game';
 import { soundEngine } from '../utils/sound';
+import { JOKER_SUIT_ALTERNATIVE, parseVideoInputUrl } from '../utils/video';
 import {
   exportGameBackupJson,
   exportGameResultsJson,
@@ -80,6 +82,8 @@ export const HostPanel: React.FC<HostPanelProps> = ({
     removeTeam,
     assignParticipantTeam,
     controlTimer,
+    updateQuestionMedia,
+    uploadQuestionVideo,
     revealAnswer,
     hideAnswer,
     undoLastScore,
@@ -104,9 +108,14 @@ export const HostPanel: React.FC<HostPanelProps> = ({
   const [confirmDeleteTeam, setConfirmDeleteTeam] = useState<Team | null>(
     null,
   );
+  const [videoEditId, setVideoEditId] = useState<string | null>(null);
+  const [videoUrlDraft, setVideoUrlDraft] = useState('');
+  const [videoDraftError, setVideoDraftError] = useState<string | null>(null);
+  const [videoUploading, setVideoUploading] = useState(false);
 
   const questionsFileInputRef = useRef<HTMLInputElement | null>(null);
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
+  const hostVideoFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const teams = snapshot ? snapshot.teams : state.teams;
   const participants = snapshot?.participants ?? [];
@@ -167,9 +176,11 @@ export const HostPanel: React.FC<HostPanelProps> = ({
     ? snapshot.questions.map((q) => ({
         id: q.id,
         category: q.category,
+        type: q.type,
         hint: q.hint,
         question: q.question,
         answer: q.answer ?? q.revealedAnswer ?? '—',
+        ...(q.video ? { video: q.video } : {}),
         ...(q.explanation ?? q.revealedExplanation
           ? {
               explanation: q.explanation ?? q.revealedExplanation ?? undefined,
@@ -204,6 +215,73 @@ export const HostPanel: React.FC<HostPanelProps> = ({
     });
     setEditingId(null);
     showToast(`${qId} сұрағы жаңартылды`, 'gold');
+  };
+
+  const handleSaveQuestionVideo = async (
+    q: Question,
+    video: QuestionVideoMedia,
+  ) => {
+    if (isMp) {
+      await updateQuestionMedia(q.id, { video });
+    } else {
+      dispatch({
+        type: 'UPDATE_QUESTION_MEDIA',
+        questionId: q.id,
+        patch: { video },
+      });
+    }
+    setVideoEditId(null);
+    showToast(`${q.id} видеоүзіндісі сақталды`, 'gold');
+  };
+
+  const handleApplyJokerAlternative = async (qId: string) => {
+    if (isMp) {
+      await updateQuestionMedia(qId, JOKER_SUIT_ALTERNATIVE);
+    } else {
+      dispatch({
+        type: 'UPDATE_QUESTION_MEDIA',
+        questionId: qId,
+        patch: JOKER_SUIT_ALTERNATIVE,
+      });
+    }
+    showToast('Сұрақ «костюм түсі» нұсқасына ауыстырылды', 'gold');
+  };
+
+  const handleHostVideoFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    q: Question,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setVideoDraftError(null);
+    if (isMp) {
+      setVideoUploading(true);
+      try {
+        const res = await uploadQuestionVideo(file);
+        await handleSaveQuestionVideo(q, {
+          sourceKind: 'file',
+          src: res.url,
+          title: q.video?.title || file.name,
+          fallbackNote: q.video?.fallbackNote,
+          ready: true,
+        });
+      } catch (err) {
+        setVideoDraftError((err as Error).message);
+      } finally {
+        setVideoUploading(false);
+      }
+      return;
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    await handleSaveQuestionVideo(q, {
+      sourceKind: 'file',
+      src: objectUrl,
+      title: q.video?.title || file.name,
+      fallbackNote: q.video?.fallbackNote,
+      ready: true,
+    });
   };
 
   const handleTeamUpdate = (
@@ -1015,6 +1093,9 @@ export const HostPanel: React.FC<HostPanelProps> = ({
                       {filteredQuestions.map((q) => {
                         const isUsed = usedSet.has(q.id);
                         const isEditing = editingId === q.id;
+                        const isVideoType = q.type === 'video';
+                        const isVideoReady = Boolean(q.video?.src?.trim());
+                        const isEditingVideo = videoEditId === q.id;
                         const cat = CATEGORIES.find((c) => c.id === q.category);
 
                         return (
@@ -1026,14 +1107,33 @@ export const HostPanel: React.FC<HostPanelProps> = ({
                                 : 'border-white/12 bg-[#162640]/65'
                             }`}
                           >
-                            <div className="mb-1.5 flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2">
+                            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
                                 <span className="font-broadcast text-xs font-extrabold text-[#E9BC64]">
                                   {q.id}
                                 </span>
                                 <span className="text-[11px] text-[#9BB0CE]">
                                   {cat?.title}
                                 </span>
+                                {isVideoType && (
+                                  <>
+                                    <span className="inline-flex items-center gap-1 rounded bg-[#10C5C7]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#10C5C7]">
+                                      <Film className="h-3 w-3" />
+                                      ВИДЕО
+                                    </span>
+                                    <span
+                                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                        isVideoReady
+                                          ? 'bg-[#2DD4A0]/20 text-[#2DD4A0]'
+                                          : 'bg-[#E9BC64]/20 text-[#E9BC64]'
+                                      }`}
+                                    >
+                                      {isVideoReady
+                                        ? 'Видео дайын'
+                                        : 'Видео жүктелмеген'}
+                                    </span>
+                                  </>
+                                )}
                                 {isUsed && (
                                   <span className="rounded bg-[#10C5C7]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#10C5C7]">
                                     Ойналды
@@ -1041,17 +1141,121 @@ export const HostPanel: React.FC<HostPanelProps> = ({
                                 )}
                               </div>
 
-                              {!isMp && !isEditing && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleStartEdit(q)}
-                                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[#9BB0CE] hover:bg-white/10 hover:text-[#F4F7FB]"
-                                >
-                                  <Edit3 className="h-3.5 w-3.5" />
-                                  Өңдеу
-                                </button>
-                              )}
+                              <div className="flex items-center gap-1.5">
+                                {isVideoType && !isEditing && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setVideoEditId(
+                                        isEditingVideo ? null : q.id,
+                                      );
+                                      setVideoUrlDraft(q.video?.src || '');
+                                      setVideoDraftError(null);
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-[#10C5C7]/40 bg-[#10C5C7]/10 px-2 py-1 text-[11px] font-semibold text-[#10C5C7] hover:bg-[#10C5C7]/20"
+                                  >
+                                    <Film className="h-3.5 w-3.5" />
+                                    Видео баптау
+                                  </button>
+                                )}
+
+                                {!isMp && !isEditing && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStartEdit(q)}
+                                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[#9BB0CE] hover:bg-white/10 hover:text-[#F4F7FB]"
+                                  >
+                                    <Edit3 className="h-3.5 w-3.5" />
+                                    Өңдеу
+                                  </button>
+                                )}
+                              </div>
                             </div>
+
+                            {isEditingVideo && (
+                              <div className="my-2.5 space-y-2 rounded-xl border border-[#10C5C7]/35 bg-[#091326]/90 p-3">
+                                {q.video?.fallbackNote && (
+                                  <p className="text-[11px] leading-relaxed text-[#E9BC64]">
+                                    {q.video.fallbackNote}
+                                  </p>
+                                )}
+                                <div className="flex flex-wrap gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={videoUploading}
+                                    onClick={() =>
+                                      hostVideoFileInputRef.current?.click()
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#10C5C7] px-3 py-1.5 text-[11px] font-extrabold text-[#091326] disabled:opacity-50"
+                                  >
+                                    <Upload className="h-3.5 w-3.5" />
+                                    {videoUploading
+                                      ? 'Жүктелуде...'
+                                      : 'Файл жүктеу (MP4/WebM)'}
+                                  </button>
+                                  <input
+                                    ref={hostVideoFileInputRef}
+                                    type="file"
+                                    accept="video/mp4,video/webm,video/quicktime"
+                                    className="hidden"
+                                    onChange={(e) =>
+                                      void handleHostVideoFileChange(e, q)
+                                    }
+                                  />
+
+                                  {q.id === 'W04' && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleApplyJokerAlternative(q.id)
+                                      }
+                                      className="rounded-lg border border-[#E9BC64]/50 bg-[#E9BC64]/12 px-3 py-1.5 text-[11px] font-bold text-[#E9BC64]"
+                                    >
+                                      «Костюм түсі» нұсқасына ауыстыру
+                                    </button>
+                                  )}
+                                </div>
+
+                                <div className="flex gap-2">
+                                  <input
+                                    type="text"
+                                    value={videoUrlDraft}
+                                    onChange={(e) =>
+                                      setVideoUrlDraft(e.target.value)
+                                    }
+                                    placeholder="https://youtube.com/... немесе /videos/clip.mp4"
+                                    className="min-w-0 flex-1 rounded-lg border border-white/15 bg-[#162640] px-2.5 py-1.5 text-xs text-[#F4F7FB]"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const parsed =
+                                        parseVideoInputUrl(videoUrlDraft);
+                                      if (!parsed.valid) {
+                                        setVideoDraftError(parsed.error);
+                                        return;
+                                      }
+                                      setVideoDraftError(null);
+                                      void handleSaveQuestionVideo(q, {
+                                        sourceKind: parsed.sourceKind,
+                                        src: parsed.normalizedSrc,
+                                        title: q.video?.title,
+                                        fallbackNote: q.video?.fallbackNote,
+                                        ready: true,
+                                      });
+                                    }}
+                                    className="rounded-lg border border-[#10C5C7]/60 bg-[#10C5C7]/15 px-3 py-1.5 text-xs font-extrabold text-[#10C5C7]"
+                                  >
+                                    Сақтау
+                                  </button>
+                                </div>
+                                {videoDraftError && (
+                                  <div className="text-[11px] text-[#FFD2D1]">
+                                    {videoDraftError}
+                                  </div>
+                                )}
+                              </div>
+                            )}
 
                             {isEditing ? (
                               <div className="mt-2 space-y-2">

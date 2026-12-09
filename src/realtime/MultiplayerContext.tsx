@@ -7,7 +7,12 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import type { FlyScoreEvent, TeamEmblemId, TimerDuration } from '../types/game';
+import type {
+  FlyScoreEvent,
+  QuestionVideoMedia,
+  TeamEmblemId,
+  TimerDuration,
+} from '../types/game';
 import type {
   AssignmentMode,
   BuzzSubmitResult,
@@ -38,6 +43,7 @@ interface MultiplayerContextValue {
   clearInitialJoinCode: () => void;
   liveTimerRemaining: number;
   liveTimerExpired: boolean;
+  serverOffsetMs: number;
   countdownDigit: number | null;
   mpFlyEvent: FlyScoreEvent | null;
   errorMessage: string | null;
@@ -84,6 +90,20 @@ interface MultiplayerContextValue {
     action: 'start' | 'pause' | 'reset' | 'set_duration',
     duration?: TimerDuration,
   ) => Promise<void>;
+  controlVideo: (
+    action: 'play' | 'pause' | 'seek' | 'show_question' | 'show_video',
+    positionSec?: number,
+  ) => Promise<void>;
+  updateQuestionMedia: (
+    questionId: string,
+    patch: {
+      video?: QuestionVideoMedia | null;
+      question?: string;
+      answer?: string;
+      hint?: string;
+    },
+  ) => Promise<void>;
+  uploadQuestionVideo: (file: File) => Promise<{ url: string }>;
   revealAnswer: () => Promise<void>;
   hideAnswer: () => Promise<void>;
   rejectBuzz: () => Promise<void>;
@@ -528,6 +548,38 @@ export const MultiplayerProvider: React.FC<{ children: React.ReactNode }> = ({
     [withHost, transport],
   );
 
+  const controlVideo = useCallback(
+    (
+      action: 'play' | 'pause' | 'seek' | 'show_question' | 'show_video',
+      positionSec?: number,
+    ) => withHost((c) => transport.controlVideo(c, action, positionSec)),
+    [withHost, transport],
+  );
+
+  const updateQuestionMedia = useCallback(
+    (
+      questionId: string,
+      patch: {
+        video?: QuestionVideoMedia | null;
+        question?: string;
+        answer?: string;
+        hint?: string;
+      },
+    ) =>
+      withHost((c) => transport.updateQuestionMedia(c, questionId, patch)),
+    [withHost, transport],
+  );
+
+  const uploadQuestionVideo = useCallback(
+    async (file: File) => {
+      if (!credentials || credentials.role !== 'HOST') {
+        throw new Error('Тек жүргізушіге ғана рұқсат етілген.');
+      }
+      return transport.uploadQuestionVideo(credentials, file);
+    },
+    [credentials, transport],
+  );
+
   const revealAnswer = useCallback(async () => {
     soundEngine.playAnswerReveal();
     await withHost((c) => transport.revealAnswer(c));
@@ -596,6 +648,7 @@ export const MultiplayerProvider: React.FC<{ children: React.ReactNode }> = ({
       clearInitialJoinCode,
       liveTimerRemaining,
       liveTimerExpired,
+      serverOffsetMs,
       countdownDigit,
       mpFlyEvent,
       errorMessage,
@@ -618,6 +671,9 @@ export const MultiplayerProvider: React.FC<{ children: React.ReactNode }> = ({
       closeQuestion,
       setBuzzerOpen,
       controlTimer,
+      controlVideo,
+      updateQuestionMedia,
+      uploadQuestionVideo,
       revealAnswer,
       hideAnswer,
       rejectBuzz,
@@ -639,6 +695,7 @@ export const MultiplayerProvider: React.FC<{ children: React.ReactNode }> = ({
       clearInitialJoinCode,
       liveTimerRemaining,
       liveTimerExpired,
+      serverOffsetMs,
       countdownDigit,
       mpFlyEvent,
       errorMessage,
@@ -661,6 +718,9 @@ export const MultiplayerProvider: React.FC<{ children: React.ReactNode }> = ({
       closeQuestion,
       setBuzzerOpen,
       controlTimer,
+      controlVideo,
+      updateQuestionMedia,
+      uploadQuestionVideo,
       revealAnswer,
       hideAnswer,
       rejectBuzz,

@@ -11,12 +11,17 @@ import type {
   GameState,
   HistoryEntry,
   Question,
+  QuestionVideoMedia,
   ScreenView,
   Team,
   TeamEmblemId,
   TimerDuration,
 } from '../types/game';
 import { shuffleArray } from '../utils/shuffle';
+import {
+  createIdleVideoPlayback,
+  createInitialVideoPlaybackForQuestion,
+} from '../utils/video';
 
 export type GameAction =
   | { type: 'NAVIGATE'; screen: ScreenView }
@@ -58,6 +63,21 @@ export type GameAction =
   | { type: 'RESET_DEFAULT_QUESTIONS' }
   | { type: 'START_NEXT_ROUND'; keepScores: boolean }
   | { type: 'RESTORE_BACKUP_STATE'; state: GameState }
+  | {
+      type: 'VIDEO_CONTROL';
+      action: 'play' | 'pause' | 'seek' | 'show_question' | 'show_video';
+      positionSec?: number;
+    }
+  | {
+      type: 'UPDATE_QUESTION_MEDIA';
+      questionId: string;
+      patch: {
+        video?: QuestionVideoMedia | null;
+        question?: string;
+        answer?: string;
+        hint?: string;
+      };
+    }
   | { type: 'TOGGLE_SOUND'; enabled?: boolean }
   | { type: 'TOGGLE_SIMPLIFIED_EFFECTS'; enabled?: boolean }
   | { type: 'CLEAR_FLY_EVENT' }
@@ -114,6 +134,7 @@ export function createInitialGameState(): GameState {
       isRunning: false,
       expired: false,
     },
+    videoPlayback: createIdleVideoPlayback(),
     history: [],
     soundEnabled: true,
     simplifiedEffects: false,
@@ -184,6 +205,9 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       const queue =
         mode === 'brainring' ? buildBrainRingQueue(state.questions, []) : [];
       const firstQuestionId = mode === 'brainring' ? (queue[0] ?? null) : null;
+      const firstQuestion = firstQuestionId
+        ? state.questions.find((q) => q.id === firstQuestionId) ?? null
+        : null;
 
       return {
         ...state,
@@ -205,6 +229,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
           isRunning: false,
           expired: false,
         },
+        videoPlayback: createInitialVideoPlaybackForQuestion(firstQuestion),
         history: [],
         soundEnabled,
         simplifiedEffects,
@@ -220,6 +245,13 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
           ...action.state.timer,
           isRunning: false,
         },
+        videoPlayback: action.state.videoPlayback
+          ? {
+              ...action.state.videoPlayback,
+              isPlaying: false,
+              startedAt: null,
+            }
+          : createIdleVideoPlayback(),
         updatedAt: now,
       };
     }
@@ -228,8 +260,10 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       if (state.usedQuestionIds.includes(action.questionId)) {
         return state;
       }
-      const exists = state.questions.some((q) => q.id === action.questionId);
-      if (!exists) return state;
+      const targetQuestion = state.questions.find(
+        (q) => q.id === action.questionId,
+      );
+      if (!targetQuestion) return state;
 
       return {
         ...state,
@@ -243,6 +277,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
           isRunning: false,
           expired: false,
         },
+        videoPlayback: createInitialVideoPlaybackForQuestion(targetQuestion),
         updatedAt: now,
       };
     }
@@ -261,6 +296,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
           isRunning: false,
           expired: false,
         },
+        videoPlayback: createIdleVideoPlayback(),
         updatedAt: now,
       };
     }
@@ -477,6 +513,9 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
           state,
           nextUsedIds,
         );
+        const nextQuestion = nextQuestionId
+          ? state.questions.find((q) => q.id === nextQuestionId) ?? null
+          : null;
         return {
           ...state,
           teams: updatedTeams,
@@ -493,6 +532,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
             isRunning: false,
             expired: false,
           },
+          videoPlayback: createInitialVideoPlaybackForQuestion(nextQuestion),
           history: [...state.history, historyEntry],
           lastFlyEvent: flyEvent,
           updatedAt: now,
@@ -514,6 +554,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
           isRunning: false,
           expired: false,
         },
+        videoPlayback: createIdleVideoPlayback(),
         history: [...state.history, historyEntry],
         lastFlyEvent: flyEvent,
         updatedAt: now,
@@ -558,6 +599,9 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
           state,
           nextUsedIds,
         );
+        const nextQuestion = nextQuestionId
+          ? state.questions.find((q) => q.id === nextQuestionId) ?? null
+          : null;
         return {
           ...state,
           usedQuestionIds: nextUsedIds,
@@ -573,6 +617,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
             isRunning: false,
             expired: false,
           },
+          videoPlayback: createInitialVideoPlaybackForQuestion(nextQuestion),
           history: [...state.history, historyEntry],
           updatedAt: now,
         };
@@ -592,6 +637,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
           isRunning: false,
           expired: false,
         },
+        videoPlayback: createIdleVideoPlayback(),
         history: [...state.history, historyEntry],
         updatedAt: now,
       };
@@ -625,6 +671,8 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         questionId &&
         previousBrainRingIndex !== undefined
       ) {
+        const restoredQuestion =
+          state.questions.find((q) => q.id === questionId) ?? null;
         return {
           ...state,
           teams: restoredTeams,
@@ -641,6 +689,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
             isRunning: false,
             expired: false,
           },
+          videoPlayback: createInitialVideoPlaybackForQuestion(restoredQuestion),
           history: remainingHistory,
           lastFlyEvent: null,
           updatedAt: now,
@@ -781,6 +830,10 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         state.mode === 'brainring'
           ? buildBrainRingQueue(state.questions, [])
           : [];
+      const firstId = state.mode === 'brainring' ? (nextQueue[0] ?? null) : null;
+      const firstQ = firstId
+        ? state.questions.find((q) => q.id === firstId) ?? null
+        : null;
       return {
         ...state,
         screen: 'game',
@@ -788,8 +841,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         teams: nextTeams,
         usedQuestionIds: [],
         questionOutcomes: {},
-        activeQuestionId:
-          state.mode === 'brainring' ? (nextQueue[0] ?? null) : null,
+        activeQuestionId: firstId,
         isAnswerRevealed: false,
         brainRingQueue: nextQueue,
         brainRingIndex: 0,
@@ -801,6 +853,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
           isRunning: false,
           expired: false,
         },
+        videoPlayback: createInitialVideoPlaybackForQuestion(firstQ),
         history: action.keepScores ? state.history : [],
         lastFlyEvent: null,
         updatedAt: now,
@@ -814,6 +867,141 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
           ...action.state.timer,
           isRunning: false,
         },
+        videoPlayback: action.state.videoPlayback
+          ? {
+              ...action.state.videoPlayback,
+              isPlaying: false,
+              startedAt: null,
+            }
+          : createIdleVideoPlayback(),
+        updatedAt: now,
+      };
+    }
+
+    case 'VIDEO_CONTROL': {
+      const activeQ = state.activeQuestionId
+        ? state.questions.find((q) => q.id === state.activeQuestionId) ?? null
+        : null;
+      const current = state.videoPlayback ?? createIdleVideoPlayback();
+      const seq = current.syncSeq + 1;
+
+      if (action.action === 'play') {
+        const pos =
+          typeof action.positionSec === 'number' &&
+          Number.isFinite(action.positionSec)
+            ? Math.max(0, action.positionSec)
+            : current.positionSec;
+        return {
+          ...state,
+          videoPlayback: {
+            ...current,
+            stage: 'video',
+            isPlaying: true,
+            positionSec: pos,
+            startedAt: now,
+            syncSeq: seq,
+          },
+          updatedAt: now,
+        };
+      }
+
+      if (action.action === 'pause') {
+        const computedPos =
+          typeof action.positionSec === 'number' &&
+          Number.isFinite(action.positionSec)
+            ? Math.max(0, action.positionSec)
+            : current.isPlaying && current.startedAt !== null
+              ? Math.max(0, current.positionSec + (now - current.startedAt) / 1000)
+              : current.positionSec;
+        return {
+          ...state,
+          videoPlayback: {
+            ...current,
+            isPlaying: false,
+            positionSec: computedPos,
+            startedAt: null,
+            syncSeq: seq,
+          },
+          updatedAt: now,
+        };
+      }
+
+      if (action.action === 'seek') {
+        const pos = Math.max(0, Number(action.positionSec) || 0);
+        return {
+          ...state,
+          videoPlayback: {
+            ...current,
+            positionSec: pos,
+            startedAt: current.isPlaying ? now : null,
+            syncSeq: seq,
+          },
+          updatedAt: now,
+        };
+      }
+
+      if (action.action === 'show_question') {
+        return {
+          ...state,
+          videoPlayback: {
+            ...current,
+            stage: 'question',
+            isPlaying: false,
+            startedAt: null,
+            syncSeq: seq,
+          },
+          updatedAt: now,
+        };
+      }
+
+      // show_video
+      const startPos = Math.max(0, Number(activeQ?.video?.startSeconds) || 0);
+      return {
+        ...state,
+        timer: {
+          ...state.timer,
+          isRunning: false,
+        },
+        videoPlayback: {
+          stage: 'video',
+          isPlaying: false,
+          positionSec: startPos,
+          startedAt: null,
+          syncSeq: seq,
+        },
+        updatedAt: now,
+      };
+    }
+
+    case 'UPDATE_QUESTION_MEDIA': {
+      const updated = state.questions.map((q) => {
+        if (q.id !== action.questionId) return q;
+        const nextVideo =
+          action.patch.video === null
+            ? undefined
+            : action.patch.video !== undefined
+              ? action.patch.video
+              : q.video;
+        return {
+          ...q,
+          ...(typeof action.patch.hint === 'string'
+            ? { hint: action.patch.hint.trim() }
+            : {}),
+          ...(typeof action.patch.question === 'string' &&
+          action.patch.question.trim()
+            ? { question: action.patch.question.trim() }
+            : {}),
+          ...(typeof action.patch.answer === 'string' &&
+          action.patch.answer.trim()
+            ? { answer: action.patch.answer.trim() }
+            : {}),
+          video: nextVideo,
+          points: 10 as const,
+        };
+      });
+      return {
+        ...state,
+        questions: updated,
         updatedAt: now,
       };
     }

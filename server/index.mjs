@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -7,6 +8,7 @@ import { ApiError, ZerdeRoomStore } from './store.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, '../dist');
+const MAX_VIDEO_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -18,8 +20,18 @@ const MIME_TYPES = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
+};
+
+const VIDEO_EXT_BY_MIME = {
+  'video/mp4': '.mp4',
+  'video/webm': '.webm',
+  'video/quicktime': '.mov',
 };
 
 function sendJson(res, status, data) {
@@ -60,6 +72,75 @@ async function readJsonBody(req) {
   });
 }
 
+async function readBinaryBody(req, maxBytes = MAX_VIDEO_UPLOAD_BYTES) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', (chunk) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        reject(
+          new ApiError(
+            413,
+            'PAYLOAD_TOO_LARGE',
+            'Видео файл көлемі 50 МБ-тан аспауы тиіс.',
+          ),
+        );
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      resolve(Buffer.concat(chunks));
+    });
+    req.on('error', reject);
+  });
+}
+
+function serveFileWithRange(req, res, filePath, contentType, cacheControl) {
+  const stat = fs.statSync(filePath);
+  const totalSize = stat.size;
+  const rangeHeader = req.headers.range;
+
+  if (typeof rangeHeader === 'string' && rangeHeader.startsWith('bytes=')) {
+    const [startRaw, endRaw] = rangeHeader.slice(6).split('-');
+    let start = startRaw ? Number.parseInt(startRaw, 10) : 0;
+    let end = endRaw ? Number.parseInt(endRaw, 10) : totalSize - 1;
+    if (!Number.isFinite(start) || start < 0) start = 0;
+    if (!Number.isFinite(end) || end >= totalSize) end = totalSize - 1;
+
+    if (start > end || start >= totalSize) {
+      res.writeHead(416, {
+        'Content-Range': `bytes */${totalSize}`,
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.end();
+      return;
+    }
+
+    res.writeHead(206, {
+      'Content-Type': contentType,
+      'Content-Range': `bytes ${start}-${end}/${totalSize}`,
+      'Accept-Ranges': 'bytes',
+      'Content-Length': end - start + 1,
+      'Cache-Control': cacheControl,
+      'Access-Control-Allow-Origin': '*',
+    });
+    fs.createReadStream(filePath, { start, end }).pipe(res);
+    return;
+  }
+
+  res.writeHead(200, {
+    'Content-Type': contentType,
+    'Content-Length': totalSize,
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': cacheControl,
+    'Access-Control-Allow-Origin': '*',
+  });
+  fs.createReadStream(filePath).pipe(res);
+}
+
 function getBearerToken(req, urlObj) {
   const auth = req.headers.authorization;
   if (auth && auth.startsWith('Bearer ')) {
@@ -98,6 +179,10 @@ export function createZerdeServer({
     joinRateLimit,
     invalidCodeRateLimit,
   });
+  const uploadsDir = path.resolve(
+    persistPath ? path.dirname(persistPath) : path.join(__dirname, 'data'),
+    'uploads',
+  );
   // Map<roomId, Set<{ ws, role, participantId, token }>>
   const roomSockets = new Map();
 
@@ -171,6 +256,29 @@ export function createZerdeServer({
         return;
       }
 
+      const mediaMatch = pathname.match(/^\/api\/media\/([a-zA-Z0-9._-]+)$/);
+      if (mediaMatch && req.method === 'GET') {
+        const filename = mediaMatch[1];
+        const resolved = path.resolve(uploadsDir, filename);
+        if (
+          resolved.startsWith(uploadsDir) &&
+          fs.existsSync(resolved) &&
+          fs.statSync(resolved).isFile()
+        ) {
+          const ext = path.extname(resolved).toLowerCase();
+          serveFileWithRange(
+            req,
+            res,
+            resolved,
+            MIME_TYPES[ext] || 'application/octet-stream',
+            'public, max-age=86400',
+          );
+          return;
+        }
+        sendJson(res, 404, { code: 'MEDIA_NOT_FOUND', message: 'Видео табылмады.' });
+        return;
+      }
+
       const roomMatch = pathname.match(/^\/api\/rooms\/([0-9]{6})(?:\/(.*))?$/);
       if (roomMatch) {
         const code = roomMatch[1];
@@ -240,6 +348,32 @@ export function createZerdeServer({
         // HOST-ONLY ROUTES
         if (subpath.startsWith('host/')) {
           const actionPath = subpath.slice(5);
+
+          if (actionPath === 'upload-video' && req.method === 'POST') {
+            store.requireHost(token, code);
+            const rawMime = String(req.headers['content-type'] || '')
+              .split(';')[0]
+              .trim()
+              .toLowerCase();
+            const ext = VIDEO_EXT_BY_MIME[rawMime];
+            if (!ext) {
+              throw new ApiError(
+                400,
+                'INVALID_MEDIA_TYPE',
+                'Тек MP4, WebM немесе MOV бейне файлдарын жүктеуге болады.',
+              );
+            }
+            const buffer = await readBinaryBody(req, MAX_VIDEO_UPLOAD_BYTES);
+            if (!buffer.length) {
+              throw new ApiError(400, 'EMPTY_FILE', 'Бос видео файл жіберілді.');
+            }
+            fs.mkdirSync(uploadsDir, { recursive: true });
+            const filename = `${code}_${crypto.randomUUID()}${ext}`;
+            fs.writeFileSync(path.join(uploadsDir, filename), buffer);
+            sendJson(res, 201, { url: `/api/media/${filename}` });
+            return;
+          }
+
           const body =
             req.method === 'GET' ? {} : await readJsonBody(req);
 
@@ -281,6 +415,20 @@ export function createZerdeServer({
               code,
               body.action,
               body.duration,
+            );
+          } else if (actionPath === 'video' && req.method === 'POST') {
+            record = store.controlVideo(
+              token,
+              code,
+              body.action,
+              body.positionSec,
+            );
+          } else if (actionPath === 'question-video' && req.method === 'POST') {
+            record = store.updateQuestionMedia(
+              token,
+              code,
+              body.questionId,
+              body,
             );
           } else if (actionPath === 'reveal' && req.method === 'POST') {
             record = store.revealAnswer(token, code);
@@ -336,15 +484,15 @@ export function createZerdeServer({
           fs.existsSync(resolved) &&
           fs.statSync(resolved).isFile()
         ) {
-          const ext = path.extname(resolved);
+          const ext = path.extname(resolved).toLowerCase();
           const isHashedAsset = resolved.includes(`${path.sep}assets${path.sep}`);
-          res.writeHead(200, {
-            'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-            'Cache-Control': isHashedAsset
-              ? 'public, max-age=31536000, immutable'
-              : 'no-cache',
-          });
-          fs.createReadStream(resolved).pipe(res);
+          serveFileWithRange(
+            req,
+            res,
+            resolved,
+            MIME_TYPES[ext] || 'application/octet-stream',
+            isHashedAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
+          );
           return;
         }
         const indexHtml = path.join(DIST_DIR, 'index.html');

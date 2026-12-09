@@ -3,6 +3,8 @@ import type {
   CategoryMeta,
   Question,
   QuestionAnswerImage,
+  QuestionType,
+  QuestionVideoMedia,
   TeamEmblemId,
 } from '../types/game';
 import rawQuestionsBank from './questionsBank.json';
@@ -39,7 +41,7 @@ export const VALID_CATEGORY_IDS = new Set<CategoryId>(
   CATEGORIES.map((c) => c.id),
 );
 
-export const CURRENT_STATE_VERSION = 3;
+export const CURRENT_STATE_VERSION = 4;
 
 export const UPDATED_V3_QUESTION_IDS = [
   'L01',
@@ -50,7 +52,14 @@ export const UPDATED_V3_QUESTION_IDS = [
   'A10',
 ] as const;
 
-export const INITIAL_QUESTIONS: Question[] = rawQuestionsBank as Question[];
+export const UPDATED_V4_QUESTION_IDS = ['W04', 'H02', 'A01'] as const;
+
+export const INITIAL_QUESTIONS: Question[] = (rawQuestionsBank as Question[]).map(
+  (q) => ({
+    ...q,
+    type: q.type === 'video' ? 'video' : 'text',
+  }),
+);
 
 export const MIN_TEAMS = 2;
 export const MAX_TEAMS = 12;
@@ -173,13 +182,41 @@ export function validateQuestionBank(
       }
     }
 
+    const type: QuestionType = obj.type === 'video' ? 'video' : 'text';
+
+    let video: QuestionVideoMedia | undefined;
+    if (obj.video && typeof obj.video === 'object') {
+      const vObj = obj.video as Record<string, unknown>;
+      const sourceKind = vObj.sourceKind === 'embed' ? 'embed' : 'file';
+      const src = typeof vObj.src === 'string' ? vObj.src.trim() : '';
+      video = {
+        sourceKind,
+        src,
+        ...(typeof vObj.startSeconds === 'number' && Number.isFinite(vObj.startSeconds)
+          ? { startSeconds: Math.max(0, vObj.startSeconds) }
+          : {}),
+        ...(typeof vObj.endSeconds === 'number' && Number.isFinite(vObj.endSeconds)
+          ? { endSeconds: Math.max(0, vObj.endSeconds) }
+          : {}),
+        ...(typeof vObj.title === 'string' && vObj.title.trim()
+          ? { title: vObj.title.trim() }
+          : {}),
+        ...(typeof vObj.ready === 'boolean' ? { ready: vObj.ready } : {}),
+        ...(typeof vObj.fallbackNote === 'string' && vObj.fallbackNote.trim()
+          ? { fallbackNote: vObj.fallbackNote.trim() }
+          : {}),
+      };
+    }
+
     seenIds.add(id);
     validated.push({
       id,
       category,
+      type,
       hint,
       question,
       answer,
+      ...(video ? { video } : {}),
       ...(explanation ? { explanation } : {}),
       ...(answerImage ? { answerImage } : {}),
       points: 10,

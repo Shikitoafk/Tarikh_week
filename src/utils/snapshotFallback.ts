@@ -2,6 +2,7 @@ import { INITIAL_QUESTIONS } from '../data/questions';
 import { buildBrainRingQueue } from '../store/gameReducer';
 import type { GameState, HistoryEntry, QuestionOutcome } from '../types/game';
 import type { RoomSnapshot } from '../types/multiplayer';
+import { createIdleVideoPlayback } from './video';
 
 /**
  * Converts a live multiplayer RoomSnapshot into an equivalent local GameState
@@ -27,9 +28,11 @@ export function buildLocalStateFromSnapshot(
     return {
       id: pq.id,
       category: pq.category,
+      type: pq.type === 'video' ? ('video' as const) : ('text' as const),
       hint: pq.hint,
       question: pq.question,
       answer: pq.answer ?? pq.revealedAnswer ?? fallback?.answer ?? '',
+      ...(pq.video ? { video: pq.video } : matchesFallback && fallback?.video ? { video: fallback.video } : {}),
       ...(explanation ? { explanation } : {}),
       ...(answerImage ? { answerImage } : {}),
       points: 10 as const,
@@ -98,6 +101,13 @@ export function buildLocalStateFromSnapshot(
       isRunning: false,
       expired: snapshot.session.timerExpired,
     },
+    videoPlayback: snapshot.session.video
+      ? {
+          ...snapshot.session.video,
+          isPlaying: false,
+          startedAt: null,
+        }
+      : createIdleVideoPlayback(),
     history,
     lastFlyEvent: null,
     updatedAt: Date.now(),

@@ -2,9 +2,12 @@ import type {
   CategoryId,
   GameMode,
   QuestionAnswerImage,
+  QuestionType,
+  QuestionVideoMedia,
   Team,
   TeamEmblemId,
   TimerDuration,
+  VideoPlaybackState,
 } from './game';
 
 export type UserRole = 'HOST' | 'PLAYER' | 'SPECTATOR';
@@ -52,6 +55,8 @@ export interface PublicQuestion {
   category: CategoryId;
   hint: string;
   question: string;
+  type: QuestionType;
+  video?: QuestionVideoMedia | null;
   points: 10;
   isUsed: boolean;
   isAnswerRevealed: boolean;
@@ -109,6 +114,7 @@ export interface RoomSessionState {
   buzzedParticipantId: string | null;
   buzzedParticipantName: string | null;
   eliminatedTeamIds: string[];
+  video: VideoPlaybackState;
 }
 
 export interface RoomSnapshot {
@@ -249,6 +255,25 @@ export interface MultiplayerTransport {
     action: 'start' | 'pause' | 'reset' | 'set_duration',
     duration?: TimerDuration,
   ) => Promise<RoomSnapshot>;
+  controlVideo: (
+    credentials: SessionCredentials,
+    action: 'play' | 'pause' | 'seek' | 'show_question' | 'show_video',
+    positionSec?: number,
+  ) => Promise<RoomSnapshot>;
+  updateQuestionMedia: (
+    credentials: SessionCredentials,
+    questionId: string,
+    patch: {
+      video?: QuestionVideoMedia | null;
+      question?: string;
+      answer?: string;
+      hint?: string;
+    },
+  ) => Promise<RoomSnapshot>;
+  uploadQuestionVideo: (
+    credentials: SessionCredentials,
+    file: File,
+  ) => Promise<{ url: string }>;
   revealAnswer: (credentials: SessionCredentials) => Promise<RoomSnapshot>;
   hideAnswer: (credentials: SessionCredentials) => Promise<RoomSnapshot>;
   rejectBuzz: (credentials: SessionCredentials) => Promise<RoomSnapshot>;
