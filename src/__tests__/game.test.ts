@@ -17,7 +17,7 @@ import { computeGameStats, computeRankings } from '../utils/shuffle';
 import { migrateGameState } from '../utils/storage';
 import { parseVideoInputUrl } from '../utils/video';
 import bank from '../data/questionsBank.json';
-import type { Question } from '../types/game';
+import type { CategoryId, GameState, Question } from '../types/game';
 
 const INITIAL_QUESTIONS = bank.map((q) => ({
   ...q,
@@ -234,8 +234,8 @@ describe('Zerde Rankings & Tie Handling', () => {
   });
 });
 
-describe('Updated «Дүниежүзі тарихы» (W01–W10) & Migration', () => {
-  it('contains exact 10 updated world-history questions with W01–W10 IDs, 10 points, hints, and no yes/no answers', () => {
+describe('Updated «Дүниежүзі тарихы» and saved games', () => {
+  it('contains 10 world-history questions with 10 points, hints, and no yes/no answers', () => {
     const worldHistory = INITIAL_QUESTIONS.filter(
       (q) => q.category === 'world-history',
     );
@@ -244,13 +244,13 @@ describe('Updated «Дүниежүзі тарихы» (W01–W10) & Migration', 
       'W01',
       'W02',
       'W03',
-      'W04',
       'W05',
       'W06',
       'W07',
       'W08',
       'W09',
       'W10',
+      'A05',
     ]);
 
     const expected: Array<[string, string, string]> = [
@@ -268,11 +268,6 @@ describe('Updated «Дүниежүзі тарихы» (W01–W10) & Migration', 
         'W03',
         'Алғашқы дүниежүзін айналу экспедициясын бастаған саяхатшы кім?',
         'Фернан Магеллан.',
-      ],
-      [
-        'W04',
-        '«Джокер» фильміндегі баспалдақта билейтін көріністе кейіпкердің шұлығы қандай түсті?',
-        'Ақ түсті.',
       ],
       [
         'W05',
@@ -303,6 +298,11 @@ describe('Updated «Дүниежүзі тарихы» (W01–W10) & Migration', 
         'W10',
         '1961 жылы ғарышқа ұшқан тұңғыш адам кім?',
         'Юрий Гагарин.',
+      ],
+      [
+        'A05',
+        '2017 жылы Астанада өткен халықаралық көрме қалай аталды?',
+        'EXPO-2017.',
       ],
     ];
 
@@ -458,7 +458,7 @@ describe('Targeted 6-Question Update & Category 5 Title (v3)', () => {
 
     expect(byId.get('A08')).toMatchObject({
       id: 'A08',
-      category: 'independent-kazakhstan',
+      category: 'kazakhstan-history',
       hint: 'ӨСКЕМЕН · КЕРЕЙ · ЖӘНІБЕК · ҮШ БИ',
       question:
         'Өскеменде Керей мен Жәнібек хандар және үш бидің мүсіндері орналасқан монумент қалай аталады?',
@@ -592,7 +592,7 @@ describe('Targeted Cinema, Local Oskemen & Video Questions', () => {
 
     expect(byId.get('W04')).toMatchObject({
       id: 'W04',
-      category: 'world-history',
+      category: 'independent-kazakhstan',
       type: 'video',
       hint: 'КИНО · ЗЕЙІНДІЛІК',
       question:
@@ -610,7 +610,7 @@ describe('Targeted Cinema, Local Oskemen & Video Questions', () => {
 
     expect(byId.get('H02')).toMatchObject({
       id: 'H02',
-      category: 'kazakhstan-history',
+      category: 'independent-kazakhstan',
       type: 'video',
       hint: 'ҚАЗАҚ КИНОСЫ · 1963',
       question: '«Менің атым Қожа» фильміндегі Қожаның анасының есімі кім?',
@@ -777,5 +777,29 @@ describe('Targeted Cinema, Local Oskemen & Video Questions', () => {
 
     expect(restoreWithClip('')).toEqual(INITIAL_QUESTIONS.find((q) => q.id === 'H02')?.video);
     expect(restoreWithClip('/videos/kazakhfilm.mp4')).toEqual({ sourceKind: 'file', src: '/videos/kazakhfilm.mp4' });
+  });
+
+  it('updates the old board and both missing clips in offline saves without a server bank', () => {
+    const base = startTestGame('topics');
+    const previousCategories = new Map<string, CategoryId>([
+      ['W04', 'world-history'],
+      ['H02', 'kazakhstan-history'],
+      ['A05', 'independent-kazakhstan'],
+      ['A08', 'independent-kazakhstan'],
+    ]);
+    const oldSave: GameState = {
+      ...base,
+      version: 4,
+      usedQuestionIds: ['A08'],
+      questions: base.questions.map((q) => {
+        const category = previousCategories.get(q.id) ?? q.category;
+        return q.id === 'W04' || q.id === 'H02' ? { ...q, category, type: 'text', video: undefined } : { ...q, category };
+      }),
+    };
+    const restored = migrateGameState(oldSave);
+    for (const id of previousCategories.keys()) {
+      expect(restored.questions.find((q) => q.id === id)).toEqual(INITIAL_QUESTIONS.find((q) => q.id === id));
+    }
+    expect(restored.usedQuestionIds).toEqual(['A08']);
   });
 });

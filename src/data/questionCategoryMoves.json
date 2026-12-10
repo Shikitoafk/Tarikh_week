@@ -1,0 +1,6 @@
+{
+  "W04": { "from": "world-history", "to": "independent-kazakhstan" },
+  "H02": { "from": "kazakhstan-history", "to": "independent-kazakhstan" },
+  "A05": { "from": "independent-kazakhstan", "to": "world-history" },
+  "A08": { "from": "independent-kazakhstan", "to": "kazakhstan-history" }
+}

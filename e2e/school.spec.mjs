@@ -211,7 +211,7 @@ for (const { id, question, ...clip } of featuredClips) {
     }));
     await setup(host);
     await host.getByRole('button', { name: 'ОЙЫНДЫ БАСТАУ', exact: true }).click();
-    await host.getByRole('button', { name: new RegExp(`\\(${id}\\)`) }).click();
+    await host.getByRole('button', { name: new RegExp(`^ТӘУЕЛСІЗ ҚАЗАҚСТАН ЖӘНЕ ТУҒАН ӨЛКЕ.*\\(${id}\\)`) }).click();
     const iframe = host.locator(`iframe[src*="${clip.videoId}"]`);
     await expect(iframe).toHaveAttribute('src', new RegExp(`start=${clip.startSeconds}&end=${clip.endSeconds}`));
     await expect(host.getByText(question)).toHaveCount(0);

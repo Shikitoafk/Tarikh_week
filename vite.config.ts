@@ -1,9 +1,17 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import questionBank from './src/data/questionsBank.json';
+
+const publicVideoUpdates = questionBank
+  .filter(({ id }) => id === 'W04' || id === 'H02')
+  .map(({ id, question, video }) => ({ id, question, video }));
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  define: {
+    __PUBLIC_VIDEO_UPDATES__: JSON.stringify(publicVideoUpdates),
+  },
   server: {
     host: true,
     proxy: {

@@ -25,7 +25,7 @@
   },
   {
     "id": "W04",
-    "category": "world-history",
+    "category": "independent-kazakhstan",
     "type": "video",
     "hint": "КИНО · ЗЕЙІНДІЛІК",
     "question": "«Джокер» фильміндегі баспалдақта билейтін көріністе кейіпкердің шұлығы қандай түсті?",
@@ -184,7 +184,7 @@
   },
   {
     "id": "H02",
-    "category": "kazakhstan-history",
+    "category": "independent-kazakhstan",
     "type": "video",
     "hint": "ҚАЗАҚ КИНОСЫ · 1963",
     "question": "«Менің атым Қожа» фильміндегі Қожаның анасының есімі кім?",
@@ -379,7 +379,7 @@
   },
   {
     "id": "A05",
-    "category": "independent-kazakhstan",
+    "category": "world-history",
     "hint": "2017 · БОЛАШАҚ ЭНЕРГИЯСЫ",
     "question": "2017 жылы Астанада өткен халықаралық көрме қалай аталды?",
     "answer": "EXPO-2017.",
@@ -403,7 +403,7 @@
   },
   {
     "id": "A08",
-    "category": "independent-kazakhstan",
+    "category": "kazakhstan-history",
     "hint": "ӨСКЕМЕН · КЕРЕЙ · ЖӘНІБЕК · ҮШ БИ",
     "question": "Өскеменде Керей мен Жәнібек хандар және үш бидің мүсіндері орналасқан монумент қалай аталады?",
     "answer": "Тәуелсіздік монументі.",

@@ -6,11 +6,26 @@ import {
   validateQuestionBank,
 } from '../data/questions';
 import type { GameState, Question } from '../types/game';
+import questionCategoryMoves from '../data/questionCategoryMoves.json';
 import { computeGameStats, computeRankings } from './shuffle';
 import { createIdleVideoPlayback } from './video';
 
 export const ACTIVE_STATE_KEY = 'zerde_active_state_v1';
 export const SAVED_SESSION_KEY = 'zerde_saved_session_v1';
+
+declare const __PUBLIC_VIDEO_UPDATES__: Array<Pick<Question, 'id' | 'question' | 'video'>>;
+
+function updateSavedQuestion(q: Question): Question {
+  const move = questionCategoryMoves[q.id as keyof typeof questionCategoryMoves];
+  const videoUpdate = __PUBLIC_VIDEO_UPDATES__.find(({ id }) => id === q.id);
+  return {
+    ...q,
+    ...(move && q.category === move.from ? { category: move.to as Question['category'] } : {}),
+    ...(!q.video?.src && videoUpdate?.question === q.question
+      ? { type: 'video' as const, video: videoUpdate.video }
+      : {}),
+  };
+}
 
 export function migrateGameState(state: GameState, currentBank: Question[] = []): GameState {
   const version = state.version ?? 1;
@@ -23,12 +38,11 @@ export function migrateGameState(state: GameState, currentBank: Question[] = [])
     : createIdleVideoPlayback();
 
   if (version >= CURRENT_STATE_VERSION || currentBank.length === 0) {
-    return state.videoPlayback
-      ? state
-      : {
-          ...state,
-          videoPlayback: baseVideoPlayback,
-        };
+    return {
+      ...state,
+      ...(version < 7 ? { questions: state.questions.map(updateSavedQuestion) } : {}),
+      videoPlayback: state.videoPlayback ?? baseVideoPlayback,
+    };
   }
 
   const updatesById = new Map<string, Question>();
@@ -71,7 +85,7 @@ export function migrateGameState(state: GameState, currentBank: Question[] = [])
   }
 
   const migratedQuestions = state.questions.map((q) => {
-    const updated = updatesById.get(q.id) ?? q;
+    const updated = updateSavedQuestion(updatesById.get(q.id) ?? q);
     return {
       ...updated,
       type: updated.type === 'video' ? ('video' as const) : ('text' as const),

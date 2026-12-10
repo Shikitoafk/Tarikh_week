@@ -423,7 +423,14 @@ describe('Zerde School Event Scenario (4 teams × 3 players = 12, Restart Persis
     const saved = JSON.parse(fs.readFileSync(legacyPersistPath, 'utf8'));
     delete saved.rooms[0].bankVersion;
     delete saved.rooms[0].secretMeta;
+    const oldCategories: Record<string, string> = {
+      W04: 'world-history',
+      H02: 'kazakhstan-history',
+      A05: 'independent-kazakhstan',
+      A08: 'independent-kazakhstan',
+    };
     for (const q of saved.rooms[0].questionStates) {
+      q.category = oldCategories[q.id] ?? q.category;
       if (q.id === 'L01') {
         q.hint = 'АТА ЗАҢ';
         q.question = 'Қазақстанның Ата Заңы қалай аталады?';
@@ -453,6 +460,7 @@ describe('Zerde School Event Scenario (4 teams × 3 players = 12, Restart Persis
 
     const qs = hostState.data.questions as Array<{
       id: string;
+      category: string;
       type: string;
       isUsed: boolean;
       question: string;
@@ -467,6 +475,11 @@ describe('Zerde School Event Scenario (4 teams × 3 players = 12, Restart Persis
     expect(qs.find((q) => q.id === 'W04')?.type).toBe('video');
     expect(qs.find((q) => q.id === 'W04')?.answer).toBe('Ақ түсті.');
     expect(qs.find((q) => q.id === 'H02')?.answer).toBe('Миллат.');
+    expect(qs.filter((q) => q.id === 'H02' || q.id === 'W04').map((q) => q.category)).toEqual([
+      'independent-kazakhstan', 'independent-kazakhstan',
+    ]);
+    expect(qs.find((q) => q.id === 'A05')?.category).toBe('world-history');
+    expect(qs.find((q) => q.id === 'A08')?.category).toBe('kazakhstan-history');
     expect(qs.find((q) => q.id === 'A01')?.question).toBe(
       'Өскемен қаласы қай екі өзеннің тоғысқан жерінде орналасқан?',
     );
