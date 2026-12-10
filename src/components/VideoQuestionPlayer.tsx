@@ -12,7 +12,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import type { QuestionVideoMedia, VideoPlaybackState } from '../types/game';
-import { getEmbedSrc, parseVideoInputUrl } from '../utils/video';
+import { getEmbedSrc, getYouTubeWatchUrl, parseVideoInputUrl } from '../utils/video';
 import { loadYouTubeIframeApi, type YouTubePlayer } from '../utils/youtubePlayer';
 
 interface VideoQuestionPlayerProps {
@@ -65,6 +65,7 @@ export const VideoQuestionPlayer: React.FC<VideoQuestionPlayerProps> = ({
   const hasClip = Boolean(srcTrimmed);
   const embedSrc = video?.sourceKind === 'embed' ? getEmbedSrc(video) : null;
   const youtubeSrc = embedSrc?.startsWith('https://www.youtube-nocookie.com/') ? embedSrc : null;
+  const youtubeWatchUrl = youtubeSrc && getYouTubeWatchUrl(youtubeSrc);
   const videoTitle = video?.title || questionId;
 
   useEffect(() => {
@@ -460,6 +461,16 @@ export const VideoQuestionPlayer: React.FC<VideoQuestionPlayerProps> = ({
       {isHost && (
         <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-white/10 bg-[#091326]/80 px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">
+            {youtubeWatchUrl && (questionId === 'H02' || mediaError) && (
+              <a
+                href={youtubeWatchUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-xl border border-white/12 bg-white/5 px-3 py-2 text-xs font-semibold text-[#D6E2F3] transition hover:border-white/30"
+              >
+                YouTube-та ашу
+              </a>
+            )}
             {hasClip && (
               <>
                 {playback.isPlaying ? (

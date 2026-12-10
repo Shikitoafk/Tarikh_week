@@ -40,7 +40,7 @@ export const VALID_CATEGORY_IDS = new Set<CategoryId>(
   CATEGORIES.map((c) => c.id),
 );
 
-export const CURRENT_STATE_VERSION = 5;
+export const CURRENT_STATE_VERSION = 6;
 
 export const UPDATED_V3_QUESTION_IDS = [
   'L01',

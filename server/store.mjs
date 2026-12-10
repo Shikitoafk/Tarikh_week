@@ -15,7 +15,7 @@ if (
   DEFAULT_QUESTIONS.some((q) => !q?.id || !q.question?.trim() || !q.answer?.trim() || q.points !== 10)
 ) throw new Error('The question bank must contain 50 unique questions with answers worth 10 points each.');
 
-export const BANK_VERSION = 5;
+export const BANK_VERSION = 6;
 const DEFAULT_QUESTION_BY_ID = new Map(DEFAULT_QUESTIONS.map((q) => [q.id, q]));
 const V3_UPDATED_IDS = new Set(['L01', 'L03', 'A01', 'A08', 'A09', 'A10']);
 const V4_UPDATED_IDS = new Set(['W04', 'H02', 'A01']);
@@ -155,7 +155,8 @@ export class ZerdeRoomStore {
             }
             for (const q of roomRecord.questionStates ?? []) {
               const fresh = DEFAULT_QUESTION_BY_ID.get(q.id);
-              if (V5_VIDEO_UPDATED_IDS.has(q.id) && fresh?.type === 'video' &&
+              const getsDefaultVideo = q.id === 'H02' || (loadedVersion < 5 && V5_VIDEO_UPDATED_IDS.has(q.id));
+              if (getsDefaultVideo && fresh?.type === 'video' &&
                 !q.isUsed && activeQId !== q.id && !q.video?.src &&
                 q.question === fresh.question && roomRecord.secretBank[q.id] === fresh.answer) {
                 q.type = fresh.type;

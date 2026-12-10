@@ -190,11 +190,13 @@
     "question": "«Менің атым Қожа» фильміндегі Қожаның анасының есімі кім?",
     "answer": "Миллат.",
     "video": {
-      "sourceKind": "file",
-      "src": "",
+      "sourceKind": "embed",
+      "src": "https://www.youtube.com/watch?v=yQa1xX0FKPs",
+      "startSeconds": 4272,
+      "endSeconds": 4288,
       "title": "«Менің атым Қожа» — Қожаның анасы",
-      "ready": false,
-      "fallbackNote": "Қаратай Қожаның анасына атымен сөйлейтін үзіндіні қосыңыз. Үзінді болмаса, сұрақты бірден ашуға болады."
+      "ready": true,
+      "fallbackNote": "Ресми үзінді ашылмаса, бейнефайл жүктеңіз немесе сұрақты бірден ашыңыз."
     },
     "points": 10
   },

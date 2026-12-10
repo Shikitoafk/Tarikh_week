@@ -85,6 +85,9 @@ test('host, two phones and projector share the lobby, buzzer, scores and finale'
     await host.getByRole('button', { name: 'ОЙЫНДЫ БАСТАУ', exact: true }).click();
     await host.getByRole('button', { name: /\(H02\)/ }).click();
     await expect(projector.getByText(/Қожаның анасының есімі/)).toHaveCount(0);
+    await expect(host.getByRole('link', { name: 'YouTube-та ашу' })).toHaveAttribute(
+      'href', 'https://www.youtube.com/watch?v=yQa1xX0FKPs&t=4272s',
+    );
     await host.getByRole('button', { name: 'Сұрақты көрсету', exact: true }).click();
     for (const page of [a, b, projector]) {
       await expect(page.getByText(/Қожаның анасының есімі/).first()).toBeVisible();
@@ -161,6 +164,7 @@ test('an uploaded H02 clip plays on the projector and starts the timer when it e
     await projector.goto(origin + '/?view=projector&room=' + code);
     await host.getByRole('button', { name: 'ОЙЫНДЫ БАСТАУ', exact: true }).click();
     await host.getByRole('button', { name: /\(H02\)/ }).click();
+    await host.getByRole('button', { name: 'Видеоны ауыстыру', exact: true }).click();
     const clip = fileURLToPath(new URL('./synthetic-clip.webm', import.meta.url));
     await host.locator('input[type=file][accept*="video/webm"]').setInputFiles(clip);
     const projection = projector.locator('video');
@@ -180,41 +184,48 @@ test('an uploaded H02 clip plays on the projector and starts the timer when it e
   }
 });
 
-test('the official W04 embed ends at the configured time and opens the question', async ({ page: host }) => {
-  await host.route('https://www.youtube-nocookie.com/**', (route) => route.fulfill({ body: '' }));
-  await host.route('https://www.youtube.com/iframe_api', (route) => route.fulfill({
-    contentType: 'application/javascript',
-    body: `
-      window.YT = { PlayerState: { ENDED: 0 }, Player: class {
-        constructor(frame, options) {
-          this.events = options.events;
-          setTimeout(() => this.events.onReady({ target: this }));
-        }
-        pauseVideo() {}
-        destroy() {}
-        loadVideoById(clip) {
-          window.loadedClip = clip;
-          window.finishClip = () => this.events.onStateChange({ data: 0, target: this });
-        }
-      } };
-      window.onYouTubeIframeAPIReady();`,
-  }));
-  await setup(host);
-  await host.getByRole('button', { name: 'ОЙЫНДЫ БАСТАУ', exact: true }).click();
-  await host.getByRole('button', { name: /\(W04\)/ }).click();
-  await expect(host.locator('iframe[title*="Джокер"]')).toHaveAttribute('src', /start=25&end=37/);
-  await host.getByRole('button', { name: 'Ойнату', exact: true }).click();
-  await expect.poll(() => host.evaluate(() => window.loadedClip)).toEqual({
-    videoId: 'Tl5zk46i0Bs', startSeconds: 25, endSeconds: 37,
+const featuredClips = [
+  { id: 'W04', videoId: 'Tl5zk46i0Bs', startSeconds: 25, endSeconds: 37, question: /кейіпкердің шұлығы/ },
+  { id: 'H02', videoId: 'yQa1xX0FKPs', startSeconds: 4272, endSeconds: 4288, question: /Қожаның анасының есімі/ },
+];
+
+for (const { id, question, ...clip } of featuredClips) {
+  test(`the official ${id} embed ends at the configured time and opens the question`, async ({ page: host }) => {
+    await host.route('https://www.youtube-nocookie.com/**', (route) => route.fulfill({ body: '' }));
+    await host.route('https://www.youtube.com/iframe_api', (route) => route.fulfill({
+      contentType: 'application/javascript',
+      body: `
+        window.YT = { PlayerState: { ENDED: 0 }, Player: class {
+          constructor(frame, options) {
+            this.events = options.events;
+            setTimeout(() => this.events.onReady({ target: this }));
+          }
+          pauseVideo() {}
+          destroy() {}
+          loadVideoById(clip) {
+            window.loadedClip = clip;
+            window.finishClip = () => this.events.onStateChange({ data: 0, target: this });
+          }
+        } };
+        window.onYouTubeIframeAPIReady();`,
+    }));
+    await setup(host);
+    await host.getByRole('button', { name: 'ОЙЫНДЫ БАСТАУ', exact: true }).click();
+    await host.getByRole('button', { name: new RegExp(`\\(${id}\\)`) }).click();
+    const iframe = host.locator(`iframe[src*="${clip.videoId}"]`);
+    await expect(iframe).toHaveAttribute('src', new RegExp(`start=${clip.startSeconds}&end=${clip.endSeconds}`));
+    await expect(host.getByText(question)).toHaveCount(0);
+    await host.getByRole('button', { name: 'Ойнату', exact: true }).click();
+    await expect.poll(() => host.evaluate(() => window.loadedClip)).toEqual(clip);
+    const stageChange = host.waitForResponse((response) =>
+      response.url().endsWith('/host/video') &&
+      response.request().postDataJSON()?.action === 'show_question',
+    );
+    await host.evaluate(() => window.finishClip());
+    expect((await (await stageChange).json()).session.timerIsRunning).toBe(true);
+    await expect(host.getByText(question)).toBeVisible();
   });
-  const stageChange = host.waitForResponse((response) =>
-    response.url().endsWith('/host/video') &&
-    response.request().postDataJSON()?.action === 'show_question',
-  );
-  await host.evaluate(() => window.finishClip());
-  expect((await (await stageChange).json()).session.timerIsRunning).toBe(true);
-  await expect(host.getByText(/кейіпкердің шұлығы/)).toBeVisible();
-});
+}
 
 for (const count of [2, 6, 12]) {
   test(`accepts ${count} teams and displays the complete scoreboard`, async ({ page }) => {

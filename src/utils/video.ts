@@ -196,3 +196,12 @@ export function getEmbedSrc(video?: QuestionVideoMedia | null): string | null {
   }
   return parsed.embedUrl ?? parsed.normalizedSrc;
 }
+
+export function getYouTubeWatchUrl(embedSrc: string): string {
+  const embed = new URL(embedSrc);
+  const watch = new URL('https://www.youtube.com/watch');
+  watch.searchParams.set('v', decodeURIComponent(embed.pathname.split('/').at(-1) ?? ''));
+  const start = embed.searchParams.get('start');
+  if (start) watch.searchParams.set('t', `${start}s`);
+  return watch.href;
+}

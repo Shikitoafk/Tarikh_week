@@ -615,7 +615,13 @@ describe('Targeted Cinema, Local Oskemen & Video Questions', () => {
       hint: 'ҚАЗАҚ КИНОСЫ · 1963',
       question: '«Менің атым Қожа» фильміндегі Қожаның анасының есімі кім?',
       answer: 'Миллат.',
-      video: { sourceKind: 'file', src: '', ready: false },
+      video: {
+        sourceKind: 'embed',
+        src: 'https://www.youtube.com/watch?v=yQa1xX0FKPs',
+        startSeconds: 4272,
+        endSeconds: 4288,
+        ready: true,
+      },
       points: 10,
     });
 
@@ -757,5 +763,19 @@ describe('Targeted Cinema, Local Oskemen & Video Questions', () => {
     expect(migrated.questions.find((q) => q.id === 'A08')?.answer).toBe(
       'Тәуелсіздік монументі.',
     );
+  });
+
+  it('fills the missing H02 video in v5 saves and preserves an organizer clip', () => {
+    const base = startTestGame('topics');
+    const restoreWithClip = (src: string) => migrateGameState({
+      ...base,
+      version: 5,
+      questions: base.questions.map((q) => q.id === 'H02'
+        ? { ...q, video: { sourceKind: 'file', src } }
+        : q),
+    }, INITIAL_QUESTIONS).questions.find((q) => q.id === 'H02')?.video;
+
+    expect(restoreWithClip('')).toEqual(INITIAL_QUESTIONS.find((q) => q.id === 'H02')?.video);
+    expect(restoreWithClip('/videos/kazakhfilm.mp4')).toEqual({ sourceKind: 'file', src: '/videos/kazakhfilm.mp4' });
   });
 });

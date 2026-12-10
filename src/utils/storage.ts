@@ -62,7 +62,8 @@ export function migrateGameState(state: GameState, currentBank: Question[] = [])
   const currentQuestionsById = new Map(currentBank.map((q) => [q.id, q]));
   for (const q of state.questions) {
     const fresh = currentQuestionsById.get(q.id);
-    if (UPDATED_V5_VIDEO_QUESTION_IDS.has(q.id) && fresh?.type === 'video' &&
+    const getsDefaultVideo = q.id === 'H02' || (version < 5 && UPDATED_V5_VIDEO_QUESTION_IDS.has(q.id));
+    if (getsDefaultVideo && fresh?.type === 'video' &&
       !q.video?.src && q.question === fresh.question && q.answer === fresh.answer &&
       !state.usedQuestionIds.includes(q.id) && state.activeQuestionId !== q.id) {
       updatesById.set(q.id, { ...q, type: fresh.type, video: fresh.video });
