@@ -1,12 +1,14 @@
 import type {
   CategoryId,
   GameMode,
+  Question,
   QuestionAnswerImage,
   QuestionType,
   QuestionVideoMedia,
   Team,
   TeamEmblemId,
   TimerDuration,
+  HistoryUndoPayload,
   VideoPlaybackState,
 } from './game';
 
@@ -67,6 +69,8 @@ export interface PublicQuestion {
   // Strictly undefined for PLAYER and SPECTATOR; present ONLY in HOST snapshots
   answer?: string;
   explanation?: string;
+  answerImage?: QuestionAnswerImage;
+  fallback?: Question['fallback'];
 }
 
 export interface AnswerBuzz {
@@ -95,6 +99,7 @@ export interface ScoreEvent {
     | 'undo';
   note: string;
   createdAt: number;
+  undoPayload?: HistoryUndoPayload;
 }
 
 export interface RoomSessionState {
@@ -108,6 +113,7 @@ export interface RoomSessionState {
   timerRemaining: number;
   timerIsRunning: boolean;
   timerStartedAt: number | null;
+  timerDeadlineAt?: number | null;
   timerExpired: boolean;
   buzzerOpen: boolean;
   buzzedTeamId: string | null;
@@ -132,6 +138,7 @@ export interface RoomSnapshot {
     role: UserRole;
     teamId: string | null;
   };
+  hostBrainRingQueue?: string[];
 }
 
 export interface RoomPreview {
@@ -154,6 +161,7 @@ export interface RoomPreview {
 }
 
 export interface CreateRoomPayload {
+  organizerKey?: string;
   hostName?: string;
   mode: GameMode;
   timerDuration: TimerDuration;
@@ -280,9 +288,11 @@ export interface MultiplayerTransport {
   awardQuestion: (
     credentials: SessionCredentials,
     teamId: string,
+    questionId: string,
   ) => Promise<RoomSnapshot>;
   finishQuestionNoPoints: (
     credentials: SessionCredentials,
+    questionId: string,
   ) => Promise<RoomSnapshot>;
   undoLastScore: (credentials: SessionCredentials) => Promise<RoomSnapshot>;
   manualAdjustScore: (

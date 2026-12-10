@@ -1,5 +1,4 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { INITIAL_QUESTIONS } from '../data/questions';
 import type { CategoryId, GameMode, Team, TimerDuration } from '../types/game';
 import { createIdleVideoPlayback } from '../utils/video';
 import type {
@@ -17,6 +16,7 @@ import type {
   UserRole,
 } from '../types/multiplayer';
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from './config';
+import { fetchOrganizerQuestionBank } from './wsTransport';
 
 let cachedClient: SupabaseClient | null = null;
 
@@ -126,35 +126,26 @@ async function fetchRoomSnapshot(
   }));
   const partMap = new Map(participants.map((p) => [p.id, p]));
 
-  const localBankById = new Map(INITIAL_QUESTIONS.map((q) => [q.id, q]));
-
   const questions: PublicQuestion[] = (qStatesRes.data ?? []).map((q) => {
-    const matched = localBankById.get(q.question_id);
-    const sameText = Boolean(matched && matched.question === q.question_text);
     const isRevealed = Boolean(q.is_answer_revealed);
 
     const base: PublicQuestion = {
       id: q.question_id,
       category: q.category as CategoryId,
-      type: matched?.type === 'video' ? 'video' : 'text',
+      type: q.question_type === 'video' ? 'video' : 'text',
       hint: q.hint,
       question: q.question_text,
-      video: matched?.video ? matched.video : null,
+      video: q.video ?? null,
       points: 10,
       isUsed: Boolean(q.is_used),
       isAnswerRevealed: isRevealed,
       revealedAnswer: isRevealed ? q.revealed_answer : null,
-      revealedExplanation:
-        isRevealed && sameText ? (matched?.explanation ?? null) : null,
-      revealedImage:
-        isRevealed && sameText ? (matched?.answerImage ?? null) : null,
+      revealedExplanation: isRevealed ? (q.revealed_explanation ?? null) : null,
+      revealedImage: isRevealed ? (q.revealed_image ?? null) : null,
       awardedTeamId: q.awarded_team_id,
     };
     if (role === 'HOST') {
       base.answer = secretAnswersMap.get(q.question_id);
-      if (sameText && matched?.explanation) {
-        base.explanation = matched.explanation;
-      }
     }
     return base;
   });
@@ -250,6 +241,7 @@ export const supabaseTransport: MultiplayerTransport = {
   mode: 'supabase',
 
   async createRoom(payload: CreateRoomPayload) {
+    const questions = await fetchOrganizerQuestionBank(payload.organizerKey);
     const uid = await ensureAuthUser();
     const client = getClient();
     const { data, error } = await client.rpc('create_zerde_room', {
@@ -260,7 +252,7 @@ export const supabaseTransport: MultiplayerTransport = {
       p_allow_late_join: payload.allowLateJoin ?? true,
       p_team_target_size: payload.teamTargetSize ?? 2,
       p_teams: payload.teams,
-      p_questions: INITIAL_QUESTIONS,
+      p_questions: questions,
     });
     if (error || !data) {
       throw new Error(error?.message || 'Бөлме құрылмады.');

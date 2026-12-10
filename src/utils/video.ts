@@ -170,13 +170,6 @@ export function parseVideoInputUrl(
   };
 }
 
-export const JOKER_SUIT_ALTERNATIVE = {
-  question:
-    '«Джокер» фильміндегі баспалдақта билейтін көріністе кейіпкердің костюмі қандай түсті?',
-  answer: 'Қызыл түсті.',
-  hint: 'КИНО · ЗЕЙІНДІЛІК',
-} as const;
-
 export function getEmbedSrc(video?: QuestionVideoMedia | null): string | null {
   if (!video || video.sourceKind !== 'embed' || !video.src.trim()) {
     return null;

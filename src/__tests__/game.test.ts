@@ -3,7 +3,6 @@ import {
   CATEGORIES,
   CURRENT_STATE_VERSION,
   DEFAULT_TEAM_COUNT,
-  INITIAL_QUESTIONS,
   MAX_TEAMS,
   UPDATED_V3_QUESTION_IDS,
   UPDATED_V4_QUESTION_IDS,
@@ -17,9 +16,16 @@ import {
 import { computeGameStats, computeRankings } from '../utils/shuffle';
 import { migrateGameState } from '../utils/storage';
 import { parseVideoInputUrl } from '../utils/video';
+import bank from '../data/questionsBank.json';
+import type { Question } from '../types/game';
+
+const INITIAL_QUESTIONS = bank.map((q) => ({
+  ...q,
+  type: q.type === 'video' ? 'video' : 'text',
+})) as Question[];
 
 function startTestGame(mode: 'topics' | 'brainring' = 'topics') {
-  const initial = createInitialGameState();
+  const initial = createInitialGameState(INITIAL_QUESTIONS);
   return gameReducer(initial, {
     type: 'START_NEW_GAME',
     payload: {
@@ -349,7 +355,7 @@ describe('Updated «Дүниежүзі тарихы» (W01–W10) & Migration', 
       ),
     };
 
-    const migrated = migrateGameState(oldV1State);
+    const migrated = migrateGameState(oldV1State, INITIAL_QUESTIONS);
     expect(migrated.version).toBe(CURRENT_STATE_VERSION);
     expect(migrated.teams[0].score).toBe(20);
     expect(migrated.usedQuestionIds).toEqual(['G01', 'A01']);
@@ -378,7 +384,7 @@ describe('Updated «Дүниежүзі тарихы» (W01–W10) & Migration', 
   });
 
   it('supports dynamic 2 to 12 teams with 2 default teams and team emblems', () => {
-    const initial = createInitialGameState();
+    const initial = createInitialGameState(INITIAL_QUESTIONS);
     expect(DEFAULT_TEAM_COUNT).toBe(2);
     expect(MAX_TEAMS).toBe(12);
     expect(initial.teams).toHaveLength(2);
@@ -526,7 +532,7 @@ describe('Targeted 6-Question Update & Category 5 Title (v3)', () => {
       ),
     };
 
-    const migrated = migrateGameState(oldV2State);
+    const migrated = migrateGameState(oldV2State, INITIAL_QUESTIONS);
     expect(migrated.version).toBe(CURRENT_STATE_VERSION);
     expect(migrated.teams[0].score).toBe(30);
     expect(migrated.usedQuestionIds).toEqual(['W01', 'L02', 'A02']);
@@ -733,7 +739,7 @@ describe('Targeted Cinema, Local Oskemen & Video Questions (v4)', () => {
       ),
     };
 
-    const migrated = migrateGameState(oldV3State);
+    const migrated = migrateGameState(oldV3State, INITIAL_QUESTIONS);
     expect(migrated.version).toBe(CURRENT_STATE_VERSION);
     expect(migrated.teams[0].score).toBe(40);
     expect(migrated.usedQuestionIds).toEqual(['W01', 'A08']);

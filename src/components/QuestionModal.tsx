@@ -18,7 +18,7 @@ import { useMultiplayer } from '../realtime/MultiplayerContext';
 import { useGame } from '../store/GameContext';
 import type { QuestionVideoMedia } from '../types/game';
 import { soundEngine } from '../utils/sound';
-import { createIdleVideoPlayback, JOKER_SUIT_ALTERNATIVE } from '../utils/video';
+import { createIdleVideoPlayback } from '../utils/video';
 import { BuzzAlertBanner } from './BuzzAlertBanner';
 import { CornerOrnament, OrnamentDivider } from './KazakhOrnament';
 import { QuestionVisualBadge } from './QuestionVisualBadge';
@@ -153,14 +153,15 @@ export const QuestionModal: React.FC = () => {
   };
 
   const handleApplyJokerSuitAlternative = async () => {
-    if (isReadOnly) return;
+    if (isReadOnly || !activeQuestion.fallback) return;
+    const patch = { ...activeQuestion.fallback, video: null };
     if (isMp) {
-      await updateQuestionMedia(activeQuestion.id, JOKER_SUIT_ALTERNATIVE);
+      await updateQuestionMedia(activeQuestion.id, patch);
     } else {
       dispatch({
         type: 'UPDATE_QUESTION_MEDIA',
         questionId: activeQuestion.id,
-        patch: JOKER_SUIT_ALTERNATIVE,
+        patch,
       });
     }
     showToast('Сұрақ «костюм түсі» нұсқасына ауыстырылды', 'gold');
@@ -317,7 +318,7 @@ export const QuestionModal: React.FC = () => {
                 onAttachVideo={handleAttachVideo}
                 onUploadVideoFile={isMp ? uploadQuestionVideo : undefined}
                 onApplyJokerSuitAlternative={
-                  activeQuestion.id === 'W04'
+                  activeQuestion.fallback
                     ? handleApplyJokerSuitAlternative
                     : undefined
                 }

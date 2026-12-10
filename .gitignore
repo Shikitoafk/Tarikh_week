@@ -3,4 +3,6 @@ dist/
 .env
 .env.local
 server/data/
+test-results/
+playwright-report/
 *.log

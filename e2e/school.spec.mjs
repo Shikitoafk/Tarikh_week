@@ -1,0 +1,137 @@
+import { expect, test } from '@playwright/test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createZerdeServer } from '../server/index.mjs';
+
+const key = process.env.ZERDE_E2E_ORGANIZER_KEY ?? 'local-automated-school-rehearsal';
+let app;
+let directory;
+let origin;
+
+test.use({
+  launchOptions: { executablePath: process.env.ZERDE_CHROMIUM },
+  reducedMotion: 'reduce',
+});
+
+test.beforeAll(async () => {
+  if (process.env.ZERDE_E2E_BASE_URL) {
+    origin = new URL(process.env.ZERDE_E2E_BASE_URL).origin;
+    return;
+  }
+  directory = mkdtempSync(join(tmpdir(), 'zerde-browser-'));
+  app = createZerdeServer({ port: 0, persistPath: join(directory, 'rooms.json'), organizerKey: key });
+  origin = 'http://127.0.0.1:' + await app.start();
+});
+
+test.afterAll(async () => {
+  if (app) await app.close();
+  if (directory) rmSync(directory, { recursive: true, force: true });
+});
+
+async function setup(page, teams = 2) {
+  await page.goto(origin);
+  await page.getByRole('button', { name: 'ОЙЫНДЫ БАСТАУ', exact: true }).click();
+  const add = page.getByRole('button', { name: 'Команда санын көбейту' });
+  for (let count = 2; count < teams; count += 1) await add.click();
+  await page.getByLabel('Жүргізуші кілті').fill(key);
+  const roomResponse = page.waitForResponse((res) =>
+    res.url().endsWith('/api/rooms') && res.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'ОЙЫН БӨЛМЕСІН ҚҰРУ' }).click();
+  const response = await roomResponse;
+  expect(response.status()).toBe(201);
+  const { credentials, snapshot } = await response.json();
+  await expect(page.getByRole('img', { name: 'QR код ' + credentials.code })).toBeVisible();
+  expect(snapshot.teams).toHaveLength(teams);
+  return credentials.code;
+}
+
+async function joinTeam(page, invite, name, team, code) {
+  await page.goto(invite);
+  if (code) {
+    await page.getByRole('button', { name: 'ОЙЫНҒА ҚОСЫЛУ', exact: true }).click();
+    await page.getByPlaceholder('482731').fill(code);
+    await page.getByRole('button', { name: 'КЕЛЕСІ', exact: true }).click();
+  }
+  await page.getByPlaceholder('Мысалы: Айгүл Серікқызы').fill(name);
+  await page.getByRole('button', { name: 'КОМАНДА ТАҢДАУ' }).click();
+  await page.getByRole('button', { name: new RegExp(team) }).click();
+}
+
+test('host, two phones and projector share the lobby, buzzer, scores and finale', async ({ browser }) => {
+  const desktop = { viewport: { width: 1440, height: 950 }, permissions: ['clipboard-read', 'clipboard-write'] };
+  const mobile = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+  const hostContext = await browser.newContext(desktop);
+  const aContext = await browser.newContext(mobile);
+  const bContext = await browser.newContext(mobile);
+  const projectorContext = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+  const contexts = [hostContext, aContext, bContext, projectorContext];
+  try {
+    const [host, a, b, projector] = await Promise.all(contexts.map((context) => context.newPage()));
+    const code = await setup(host, 4);
+    await host.getByRole('button', { name: 'Сілтемені көшіру' }).click();
+    const link = await host.evaluate(() => navigator.clipboard.readText());
+    expect(link).toBe(origin + '/?join=' + code);
+    await Promise.all([
+      joinTeam(a, link, 'Сынақ A', 'Алаш'),
+      joinTeam(b, origin, 'Сынақ B', 'Барыс', code),
+      projector.goto(origin + '/?view=projector&room=' + code),
+    ]);
+    await expect(host.getByText('Сынақ A', { exact: true }).first()).toBeVisible();
+    await expect(host.getByText('Сынақ B', { exact: true }).first()).toBeVisible();
+    await expect(projector.getByRole('img', { name: 'QR код ' + code })).toBeVisible();
+    await host.getByRole('button', { name: 'ОЙЫНДЫ БАСТАУ', exact: true }).click();
+    await host.getByRole('button', { name: /\(H02\)/ }).click();
+    for (const page of [a, b, projector]) {
+      await expect(page.getByText(/Қожаның анасының есімі/).first()).toBeVisible();
+      await expect(page.getByText('Миллат.')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'ЖАУАПТЫ КӨРСЕТУ' })).toHaveCount(0);
+    }
+    const toggle = host.getByRole('button', { name: 'Қоңырау: ЖАБЫҚ' });
+    if (await toggle.count()) await toggle.click();
+    const pending = [];
+    for (const context of [aContext, bContext]) {
+      await context.route('**/buzz', async (route) => {
+        pending.push(route);
+        if (pending.length === 2) await Promise.all(pending.map((item) => item.continue()));
+      });
+    }
+    const signals = [a, b].map(async (page) => {
+      const received = page.waitForResponse((res) => res.url().endsWith('/buzz'), { timeout: 8_000 });
+      await page.getByRole('button', { name: 'ЖАУАП БЕРУ', exact: true }).click({ timeout: 5_000 });
+      return (await received).json();
+    });
+    const outcomes = await Promise.all(signals);
+    expect(outcomes.filter((outcome) => outcome.accepted)).toHaveLength(1);
+    await host.getByRole('button', { name: 'ЖАУАПТЫ КӨРСЕТУ' }).click();
+    await expect(projector.getByText('Миллат.', { exact: true })).toBeVisible();
+    await expect(a.getByText('Миллат.', { exact: true })).toBeVisible();
+    await host.getByRole('button', { name: /Алаш.*\+10/ }).click();
+    await expect(projector.locator('[data-team-score-id]').filter({ hasText: 'Алаш' })).toContainText('10');
+    await aContext.setOffline(true);
+    await aContext.setOffline(false);
+    await a.reload();
+    await expect(a.getByRole('button', { name: 'Шығу' })).toBeVisible();
+    await host.reload();
+    await expect(host.getByRole('button', { name: /\(H02\)/ })).toBeDisabled();
+    for (const page of [a, b, projector]) {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize().width);
+    }
+    await host.getByTitle('Ойынды аяқтау және жеңімпаздарды көрсету').click();
+    await host.getByRole('button', { name: 'Қорытындыны ашу' }).click();
+    await expect(projector.getByText(/жеңімпаз/i).first()).toBeVisible();
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()));
+  }
+});
+
+for (const count of [2, 6, 12]) {
+  test(`accepts ${count} teams and displays the complete scoreboard`, async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await setup(page, count);
+    await page.getByRole('button', { name: 'ОЙЫНДЫ БАСТАУ', exact: true }).click();
+    await expect(page.locator('[data-team-score-id]')).toHaveCount(count);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1920);
+  });
+}

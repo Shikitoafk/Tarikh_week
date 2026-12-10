@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Clock,
@@ -22,10 +22,12 @@ import {
   MIN_TEAMS,
   TEAM_COLOR_PALETTE,
   TEAM_EMBLEMS,
+  validateQuestionBank,
 } from '../data/questions';
 import { useMultiplayer } from '../realtime/MultiplayerContext';
+import { fetchOrganizerQuestionBank, fetchOrganizerSettings, HttpApiError } from '../realtime/wsTransport';
 import { useGame } from '../store/GameContext';
-import type { GameMode, TeamEmblemId, TimerDuration } from '../types/game';
+import type { GameMode, Question, TeamEmblemId, TimerDuration } from '../types/game';
 import type { AssignmentMode } from '../types/multiplayer';
 import { OrnamentDivider } from './KazakhOrnament';
 import { TeamEmblemIcon } from './TeamEmblemIcon';
@@ -73,6 +75,17 @@ export const TeamManagerScreen: React.FC = () => {
   );
   const [creating, setCreating] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [keyRequired, setKeyRequired] = useState(false);
+  const [organizerKey, setOrganizerKey] = useState('');
+  const [offlineBank, setOfflineBank] = useState<Question[] | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchOrganizerSettings().then((settings) => {
+      if (active) setKeyRequired(Boolean(settings.organizerKeyRequired));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   const visibleTeams = teamDrafts.slice(0, teamCount);
 
@@ -115,9 +128,13 @@ export const TeamManagerScreen: React.FC = () => {
         allowLateJoin,
         teamTargetSize,
         teams: visibleTeams,
+        organizerKey,
       });
       showToast(`Бөлме ашылды · Код: ${snap.room.code}`, 'gold');
     } catch (err) {
+      if (err instanceof HttpApiError && err.code?.startsWith('ORGANIZER_KEY_')) {
+        setKeyRequired(true);
+      }
       const msg = (err as Error).message || 'Бөлме құру мүмкін болмады.';
       setErrorText(msg);
       showToast(msg, 'danger');
@@ -126,23 +143,25 @@ export const TeamManagerScreen: React.FC = () => {
     }
   };
 
-  const handleStartLocalGame = () => {
-    dispatch({
-      type: 'START_NEW_GAME',
-      payload: {
-        mode,
-        teams: visibleTeams,
-        timerDuration,
-        soundEnabled,
-        simplifiedEffects,
-      },
-    });
-    showToast(
-      mode === 'topics'
-        ? 'Локалды «Тақырыптар» ойыны басталды'
-        : 'Локалды «Брейн-ринг» ойыны басталды',
-      'gold',
-    );
+  const handleStartLocalGame = async () => {
+    if (creating) return;
+    setCreating(true);
+    setErrorText(null);
+    try {
+      const questions = offlineBank ??
+        (state.questions.length ? state.questions : await fetchOrganizerQuestionBank(organizerKey));
+      dispatch({
+        type: 'START_NEW_GAME',
+        payload: { mode, teams: visibleTeams, timerDuration, soundEnabled, simplifiedEffects, questions },
+      });
+    } catch (err) {
+      if (err instanceof HttpApiError && err.code?.startsWith('ORGANIZER_KEY_')) {
+        setKeyRequired(true);
+      }
+      setErrorText('Офлайн ойынды бастау үшін сұрақтар JSON файлын таңдаңыз немесе жүргізуші кілтін енгізіңіз.');
+    } finally {
+      setCreating(false);
+    }
   };
 
   return (
@@ -524,6 +543,32 @@ export const TeamManagerScreen: React.FC = () => {
           </div>
         </div>
 
+        <div className="mt-6 grid gap-4 border-t border-white/10 pt-4 sm:grid-cols-2">
+          {keyRequired && (
+            <label className="grid gap-1.5 text-sm font-semibold text-[#D6E2F3]">
+              Жүргізуші кілті
+              <input type="password" value={organizerKey} onChange={(event) => setOrganizerKey(event.target.value)}
+                autoComplete="off" className="rounded-lg border border-white/20 bg-[#091326] px-3 py-2 text-white" />
+            </label>
+          )}
+          <label className="grid gap-1.5 text-sm font-semibold text-[#D6E2F3]">
+            Офлайн ойынға арналған сұрақтар (JSON)
+            <input type="file" accept=".json,application/json" className="max-w-full text-sm"
+              onChange={async (event) => {
+                const file = event.target.files?.[0];
+                setOfflineBank(null);
+                setErrorText(null);
+                if (!file) return;
+                try {
+                  const result = validateQuestionBank(JSON.parse(await file.text()));
+                  if (!result.valid) { setErrorText(result.error); return; }
+                  setOfflineBank(result.questions);
+                } catch {
+                  setErrorText('Сұрақтар файлы оқылмады. JSON пішімін тексеріңіз.');
+                }
+              }} />
+          </label>
+        </div>
         {errorText && (
           <div className="mt-4 rounded-xl border border-[#F25F5C]/50 bg-[#F25F5C]/12 px-4 py-2.5 text-xs font-semibold text-[#FFD2D1]">
             {errorText}
@@ -535,6 +580,7 @@ export const TeamManagerScreen: React.FC = () => {
           <button
             type="button"
             onClick={handleStartLocalGame}
+            disabled={creating}
             className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-xs font-bold text-[#D6E2F3] transition hover:border-white/30 hover:bg-white/10"
           >
             <Laptop className="h-4 w-4 text-[#9BB0CE]" />

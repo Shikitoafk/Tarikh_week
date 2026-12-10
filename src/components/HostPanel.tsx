@@ -35,10 +35,11 @@ import {
   TEAM_EMBLEMS,
 } from '../data/questions';
 import { useMultiplayer } from '../realtime/MultiplayerContext';
+import { fetchOrganizerQuestionBank } from '../realtime/wsTransport';
 import { useGame } from '../store/GameContext';
 import type { CategoryId, Question, QuestionVideoMedia, Team } from '../types/game';
 import { soundEngine } from '../utils/sound';
-import { JOKER_SUIT_ALTERNATIVE, parseVideoInputUrl } from '../utils/video';
+import { parseVideoInputUrl } from '../utils/video';
 import {
   exportGameBackupJson,
   exportGameResultsJson,
@@ -177,6 +178,7 @@ export const HostPanel: React.FC<HostPanelProps> = ({
         id: q.id,
         category: q.category,
         type: q.type,
+        fallback: q.fallback,
         hint: q.hint,
         question: q.question,
         answer: q.answer ?? q.revealedAnswer ?? '—',
@@ -234,14 +236,16 @@ export const HostPanel: React.FC<HostPanelProps> = ({
     showToast(`${q.id} видеоүзіндісі сақталды`, 'gold');
   };
 
-  const handleApplyJokerAlternative = async (qId: string) => {
+  const handleApplyJokerAlternative = async (q: Question) => {
+    if (!q.fallback) return;
+    const patch = { ...q.fallback, video: null };
     if (isMp) {
-      await updateQuestionMedia(qId, JOKER_SUIT_ALTERNATIVE);
+      await updateQuestionMedia(q.id, patch);
     } else {
       dispatch({
         type: 'UPDATE_QUESTION_MEDIA',
-        questionId: qId,
-        patch: JOKER_SUIT_ALTERNATIVE,
+        questionId: q.id,
+        patch,
       });
     }
     showToast('Сұрақ «костюм түсі» нұсқасына ауыстырылды', 'gold');
@@ -1030,12 +1034,14 @@ export const HostPanel: React.FC<HostPanelProps> = ({
                       {!isMp && (
                         <button
                           type="button"
-                          onClick={() => {
-                            dispatch({ type: 'RESET_DEFAULT_QUESTIONS' });
-                            showToast(
-                              'Бастапқы 50 сұрақ қалпына келтірілді',
-                              'gold',
-                            );
+                          onClick={async () => {
+                            try {
+                              const questions = await fetchOrganizerQuestionBank();
+                              dispatch({ type: 'RESET_DEFAULT_QUESTIONS', questions });
+                              showToast('Бастапқы сұрақтар қалпына келтірілді', 'gold');
+                            } catch {
+                              showToast('Бастапқы сұрақтарды қалпына келтіру үшін JSON файлын импорттаңыз.', 'danger');
+                            }
                           }}
                           className="text-xs font-semibold text-[#E9BC64] underline-offset-2 hover:underline"
                         >
@@ -1203,11 +1209,11 @@ export const HostPanel: React.FC<HostPanelProps> = ({
                                     }
                                   />
 
-                                  {q.id === 'W04' && (
+                                  {q.fallback && (
                                     <button
                                       type="button"
                                       onClick={() =>
-                                        void handleApplyJokerAlternative(q.id)
+                                        void handleApplyJokerAlternative(q)
                                       }
                                       className="rounded-lg border border-[#E9BC64]/50 bg-[#E9BC64]/12 px-3 py-1.5 text-[11px] font-bold text-[#E9BC64]"
                                     >

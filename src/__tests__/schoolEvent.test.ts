@@ -74,6 +74,50 @@ async function waitUntil(fn: () => boolean, timeoutMs = 3000) {
   }
 }
 
+it('guards the host bank and applies a repeated brain-ring score only once', async () => {
+  const organizerKey = 'local-test-organizer';
+  const service = createZerdeServer({ port: 0, persistPath: null, organizerKey });
+  const base = `http://127.0.0.1:${await service.start()}`;
+  try {
+    const body = { mode: 'brainring', timerDuration: 45, teams: DEFAULT_TEAM_PRESETS.slice(0, 2) };
+    expect((await api(base, '/api/rooms', { method: 'POST', body })).status).toBe(401);
+    expect((await api(base, '/api/host/question-bank', { method: 'POST', body: {} })).status).toBe(401);
+    const bank = await api(base, '/api/host/question-bank', { method: 'POST', body: { organizerKey } });
+    expect(bank.data.questions).toHaveLength(50);
+    const created = await api(base, '/api/rooms', { method: 'POST', body: { ...body, organizerKey } });
+    expect(created.status).toBe(201);
+    const { code, token } = created.data.credentials;
+    const teamId = created.data.snapshot.teams[0].id;
+    const projector = await api(base, `/api/rooms/${code}/projector`);
+    expect(projector.data.questions.every((q: Record<string, unknown>) => !q.answer && !q.answerImage && !q.fallback)).toBe(true);
+    await api(base, `/api/rooms/${code}/host/start`, { method: 'POST', token });
+    await api(base, `/api/rooms/${code}/host/open-question`, { method: 'POST', token, body: { questionId: 'H02' } });
+    for (let request = 0; request < 2; request += 1) {
+      await api(base, `/api/rooms/${code}/host/award`, {
+        method: 'POST', token, body: { teamId, questionId: 'H02' },
+      });
+    }
+    const next = await api(base, `/api/rooms/${code}/state`, { token });
+    expect(next.data.teams[0].score).toBe(10);
+    expect(next.data.scoreEvents).toHaveLength(1);
+    await api(base, `/api/rooms/${code}/host/open-question`, { method: 'POST', token, body: { questionId: 'W04' } });
+    const inVideo = await api(base, `/api/rooms/${code}/state`, { token });
+    expect(inVideo.data.session.video.stage).toBe('video');
+    expect(inVideo.data.session.timerIsRunning).toBe(false);
+    const fallback = inVideo.data.questions.find((q: { id: string }) => q.id === 'W04').fallback;
+    const replaced = await api(base, `/api/rooms/${code}/host/question-video`, {
+      method: 'POST', token, body: { questionId: 'W04', ...fallback, video: null },
+    });
+    expect(replaced.status).toBe(200);
+    const current = await api(base, `/api/rooms/${code}/projector`);
+    expect(current.data.session.video.stage).toBe('question');
+    expect(current.data.session.timerIsRunning).toBe(true);
+    expect(current.data.questions.find((q: { id: string }) => q.id === 'W04').revealedAnswer).toBeNull();
+  } finally {
+    await service.close();
+  }
+});
+
 describe('Zerde School Event Scenario (4 teams × 3 players = 12, Restart Persistence & Offline Fallback)', () => {
   it('handles 12 simultaneous players + Host + Projector, disconnect/reconnect, server restart recovery, and offline fallback', async () => {
     // 1. Start server instance 1 with real disk persistence
@@ -223,7 +267,7 @@ describe('Zerde School Event Scenario (4 teams × 3 players = 12, Restart Persis
     await api(base1, `/api/rooms/${code}/host/award`, {
       method: 'POST',
       token: hostToken,
-      body: { teamId: secondWinnerTeamId },
+      body: { teamId: secondWinnerTeamId, questionId: 'W02' },
     });
 
     await waitUntil(() =>
@@ -303,7 +347,7 @@ describe('Zerde School Event Scenario (4 teams × 3 players = 12, Restart Persis
     await api(base2, `/api/rooms/${code}/host/award`, {
       method: 'POST',
       token: hostToken,
-      body: { teamId: secondWinnerTeamId },
+      body: { teamId: secondWinnerTeamId, questionId: 'A01' },
     });
 
     const afterAward2 = await api(base2, `/api/rooms/${code}/state`, {
@@ -371,7 +415,7 @@ describe('Zerde School Event Scenario (4 teams × 3 players = 12, Restart Persis
     await api(baseInit, `/api/rooms/${code}/host/award`, {
       method: 'POST',
       token: hostToken,
-      body: { teamId: team0Id },
+      body: { teamId: team0Id, questionId: 'L01' },
     });
     await srvInit.close();
 

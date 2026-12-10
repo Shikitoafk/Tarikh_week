@@ -246,12 +246,12 @@ describe('Zerde Real-Time Multiplayer Backend', () => {
     await req(`/api/rooms/${code}/host/award`, {
       method: 'POST',
       token: hostToken,
-      body: { teamId: winner.winnerTeamId },
+      body: { teamId: winner.winnerTeamId, questionId: 'W02' },
     });
     await req(`/api/rooms/${code}/host/award`, {
       method: 'POST',
       token: hostToken,
-      body: { teamId: winner.winnerTeamId },
+      body: { teamId: winner.winnerTeamId, questionId: 'W02' },
     });
 
     await waitForCondition(() => {

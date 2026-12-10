@@ -1,4 +1,3 @@
-import { INITIAL_QUESTIONS } from '../data/questions';
 import { buildBrainRingQueue } from '../store/gameReducer';
 import type { GameState, HistoryEntry, QuestionOutcome } from '../types/game';
 import type { RoomSnapshot } from '../types/multiplayer';
@@ -12,18 +11,9 @@ export function buildLocalStateFromSnapshot(
   snapshot: RoomSnapshot,
   baseLocalState: GameState,
 ): GameState {
-  const fullQuestionById = new Map(INITIAL_QUESTIONS.map((q) => [q.id, q]));
-
   const questions = snapshot.questions.map((pq) => {
-    const fallback = fullQuestionById.get(pq.id);
-    const matchesFallback = fallback && pq.question === fallback.question;
-    const explanation =
-      pq.revealedExplanation ??
-      pq.explanation ??
-      (matchesFallback ? fallback.explanation : undefined);
-    const answerImage =
-      pq.revealedImage ??
-      (matchesFallback ? fallback.answerImage : undefined);
+    const explanation = pq.revealedExplanation ?? pq.explanation;
+    const answerImage = pq.revealedImage ?? pq.answerImage;
 
     return {
       id: pq.id,
@@ -31,10 +21,11 @@ export function buildLocalStateFromSnapshot(
       type: pq.type === 'video' ? ('video' as const) : ('text' as const),
       hint: pq.hint,
       question: pq.question,
-      answer: pq.answer ?? pq.revealedAnswer ?? fallback?.answer ?? '',
-      ...(pq.video ? { video: pq.video } : matchesFallback && fallback?.video ? { video: fallback.video } : {}),
+      answer: pq.answer ?? pq.revealedAnswer ?? '',
+      ...(pq.video ? { video: pq.video } : {}),
       ...(explanation ? { explanation } : {}),
       ...(answerImage ? { answerImage } : {}),
+      ...(pq.fallback ? { fallback: pq.fallback } : {}),
       points: 10 as const,
     };
   });
@@ -68,12 +59,12 @@ export function buildLocalStateFromSnapshot(
     teamId: ev.teamId ?? undefined,
     delta: ev.delta,
     note: ev.note,
-    undoPayload: { previousTeamScores: {} },
+    undoPayload: ev.undoPayload ?? { previousTeamScores: {} },
   }));
 
   const brainRingQueue =
     snapshot.room.mode === 'brainring'
-      ? buildBrainRingQueue(questions, usedQuestionIds)
+      ? snapshot.hostBrainRingQueue ?? buildBrainRingQueue(questions, usedQuestionIds)
       : [];
 
   return {
@@ -92,9 +83,9 @@ export function buildLocalStateFromSnapshot(
       )?.isAnswerRevealed,
     ),
     brainRingQueue,
-    brainRingIndex: 0,
-    buzzedTeamId: null,
-    eliminatedTeamIdsForQuestion: [],
+    brainRingIndex: Math.max(0, brainRingQueue.indexOf(snapshot.session.activeQuestionId ?? '')),
+    buzzedTeamId: snapshot.session.buzzedTeamId,
+    eliminatedTeamIdsForQuestion: [...snapshot.session.eliminatedTeamIds],
     timer: {
       duration: snapshot.session.timerDuration,
       remaining: snapshot.session.timerRemaining,

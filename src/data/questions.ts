@@ -7,7 +7,6 @@ import type {
   QuestionVideoMedia,
   TeamEmblemId,
 } from '../types/game';
-import rawQuestionsBank from './questionsBank.json';
 
 export const CATEGORIES: CategoryMeta[] = [
   {
@@ -53,13 +52,6 @@ export const UPDATED_V3_QUESTION_IDS = [
 ] as const;
 
 export const UPDATED_V4_QUESTION_IDS = ['W04', 'H02', 'A01'] as const;
-
-export const INITIAL_QUESTIONS: Question[] = (rawQuestionsBank as Question[]).map(
-  (q) => ({
-    ...q,
-    type: q.type === 'video' ? 'video' : 'text',
-  }),
-);
 
 export const MIN_TEAMS = 2;
 export const MAX_TEAMS = 12;
@@ -183,6 +175,11 @@ export function validateQuestionBank(
     }
 
     const type: QuestionType = obj.type === 'video' ? 'video' : 'text';
+    const rawFallback = obj.fallback as Partial<Question['fallback']> | undefined;
+    const fallback = typeof rawFallback?.question === 'string' && rawFallback.question.trim() &&
+      typeof rawFallback.answer === 'string' && rawFallback.answer.trim()
+      ? { question: rawFallback.question.trim(), answer: rawFallback.answer.trim(), hint: typeof rawFallback.hint === 'string' ? rawFallback.hint.trim() : hint }
+      : undefined;
 
     let video: QuestionVideoMedia | undefined;
     if (obj.video && typeof obj.video === 'object') {
@@ -219,6 +216,7 @@ export function validateQuestionBank(
       ...(video ? { video } : {}),
       ...(explanation ? { explanation } : {}),
       ...(answerImage ? { answerImage } : {}),
+      ...(fallback ? { fallback } : {}),
       points: 10,
     });
   }

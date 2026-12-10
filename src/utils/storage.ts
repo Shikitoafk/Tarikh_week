@@ -1,6 +1,5 @@
 import {
   CURRENT_STATE_VERSION,
-  INITIAL_QUESTIONS,
   UPDATED_V3_QUESTION_IDS,
   UPDATED_V4_QUESTION_IDS,
   validateQuestionBank,
@@ -12,7 +11,7 @@ import { createIdleVideoPlayback } from './video';
 export const ACTIVE_STATE_KEY = 'zerde_active_state_v1';
 export const SAVED_SESSION_KEY = 'zerde_saved_session_v1';
 
-export function migrateGameState(state: GameState): GameState {
+export function migrateGameState(state: GameState, currentBank: Question[] = []): GameState {
   const version = state.version ?? 1;
   const baseVideoPlayback = state.videoPlayback
     ? {
@@ -22,7 +21,7 @@ export function migrateGameState(state: GameState): GameState {
       }
     : createIdleVideoPlayback();
 
-  if (version >= CURRENT_STATE_VERSION) {
+  if (version >= CURRENT_STATE_VERSION || currentBank.length === 0) {
     return state.videoPlayback
       ? state
       : {
@@ -34,7 +33,7 @@ export function migrateGameState(state: GameState): GameState {
   const updatesById = new Map<string, Question>();
 
   if (version < 2) {
-    for (const q of INITIAL_QUESTIONS) {
+    for (const q of currentBank) {
       if (q.category === 'world-history') {
         updatesById.set(q.id, q);
       }
@@ -43,7 +42,7 @@ export function migrateGameState(state: GameState): GameState {
 
   if (version < 3) {
     const v3Set = new Set<string>(UPDATED_V3_QUESTION_IDS);
-    for (const q of INITIAL_QUESTIONS) {
+    for (const q of currentBank) {
       if (v3Set.has(q.id)) {
         updatesById.set(q.id, q);
       }
@@ -52,7 +51,7 @@ export function migrateGameState(state: GameState): GameState {
 
   if (version < 4) {
     const v4Set = new Set<string>(UPDATED_V4_QUESTION_IDS);
-    for (const q of INITIAL_QUESTIONS) {
+    for (const q of currentBank) {
       if (v4Set.has(q.id)) {
         updatesById.set(q.id, q);
       }

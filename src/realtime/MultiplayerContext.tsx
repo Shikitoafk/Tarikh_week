@@ -32,6 +32,7 @@ import { HttpApiError, wsTransport } from './wsTransport';
 
 const SESSION_CRED_KEY = 'zerde_mp_session_v1';
 const HOST_BACKUP_KEY = 'zerde_mp_host_backup_v1';
+const HOST_SNAPSHOT_KEY = 'zerde_mp_host_snapshot_v1';
 
 interface MultiplayerContextValue {
   backendMode: MultiplayerBackendMode;
@@ -159,6 +160,7 @@ function saveSessionCredentials(cred: SessionCredentials | null): void {
   try {
     if (!cred) {
       window.sessionStorage.removeItem(SESSION_CRED_KEY);
+      window.sessionStorage.removeItem(HOST_SNAPSHOT_KEY);
       return;
     }
     window.sessionStorage.setItem(SESSION_CRED_KEY, JSON.stringify(cred));
@@ -167,6 +169,17 @@ function saveSessionCredentials(cred: SessionCredentials | null): void {
     }
   } catch {
     // Ignore storage quota errors
+  }
+}
+
+function loadHostSnapshot(credentials: SessionCredentials | null): RoomSnapshot | null {
+  if (credentials?.role !== 'HOST') return null;
+  try {
+    const snapshot = JSON.parse(window.sessionStorage.getItem(HOST_SNAPSHOT_KEY) ?? 'null') as RoomSnapshot | null;
+    return snapshot?.room.id === credentials.roomId &&
+      snapshot.self?.participantId === credentials.participantId ? snapshot : null;
+  } catch {
+    return null;
   }
 }
 
@@ -204,7 +217,7 @@ export const MultiplayerProvider: React.FC<{ children: React.ReactNode }> = ({
   const [initialJoinCode, setInitialJoinCode] = useState<string | null>(
     () => urlInfo.joinCode,
   );
-  const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(() => loadHostSnapshot(credentials));
   const [connectionStatus, setConnectionStatus] =
     useState<ConnectionStatus>('idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -220,9 +233,17 @@ export const MultiplayerProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const applySnapshot = useCallback((next: RoomSnapshot) => {
     const prev = prevSnapRef.current;
+    if (prev?.room.id === next.room.id && prev.serverTime > next.serverTime) return;
     prevSnapRef.current = next;
     setServerOffsetMs(next.serverTime - Date.now());
     setSnapshot(next);
+    if (next.self?.role === 'HOST') {
+      try {
+        window.sessionStorage.setItem(HOST_SNAPSHOT_KEY, JSON.stringify(next));
+      } catch {
+        // A live snapshot remains available even if the browser blocks storage.
+      }
+    }
 
     // Trigger host/projector audio cues and fly score animation cleanly
     const isHost = next.self?.role === 'HOST';
@@ -350,7 +371,10 @@ export const MultiplayerProvider: React.FC<{ children: React.ReactNode }> = ({
     if (!session.timerIsRunning || session.timerStartedAt === null) {
       return session.timerRemaining;
     }
-    const elapsedSec = Math.floor((serverNow - session.timerStartedAt) / 1000);
+    if (typeof session.timerDeadlineAt === 'number') {
+      return Math.max(0, Math.min(session.timerRemaining, Math.ceil((session.timerDeadlineAt - serverNow) / 1000)));
+    }
+    const elapsedSec = Math.max(0, Math.floor((serverNow - session.timerStartedAt) / 1000));
     return Math.max(0, session.timerRemaining - elapsedSec);
   }, [snapshot, serverNow]);
 
@@ -596,13 +620,19 @@ export const MultiplayerProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   const awardQuestion = useCallback(
-    (teamId: string) => withHost((c) => transport.awardQuestion(c, teamId)),
-    [withHost, transport],
+    async (teamId: string) => {
+      const questionId = snapshot?.session.activeQuestionId;
+      if (questionId) await withHost((c) => transport.awardQuestion(c, teamId, questionId));
+    },
+    [withHost, transport, snapshot?.session.activeQuestionId],
   );
 
   const finishQuestionNoPoints = useCallback(
-    () => withHost((c) => transport.finishQuestionNoPoints(c)),
-    [withHost, transport],
+    async () => {
+      const questionId = snapshot?.session.activeQuestionId;
+      if (questionId) await withHost((c) => transport.finishQuestionNoPoints(c, questionId));
+    },
+    [withHost, transport, snapshot?.session.activeQuestionId],
   );
 
   const undoLastScore = useCallback(

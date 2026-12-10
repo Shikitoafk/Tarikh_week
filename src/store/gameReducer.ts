@@ -2,7 +2,6 @@ import {
   CURRENT_STATE_VERSION,
   DEFAULT_TEAM_COUNT,
   DEFAULT_TEAM_PRESETS,
-  INITIAL_QUESTIONS,
   MAX_TEAMS,
   MIN_TEAMS,
 } from '../data/questions';
@@ -33,6 +32,7 @@ export type GameAction =
         timerDuration: TimerDuration;
         soundEnabled: boolean;
         simplifiedEffects: boolean;
+        questions?: Question[];
       };
     }
   | { type: 'RESUME_SAVED_GAME'; state: GameState }
@@ -60,7 +60,7 @@ export type GameAction =
       patch: { hint: string; question: string; answer: string };
     }
   | { type: 'IMPORT_QUESTIONS'; questions: Question[] }
-  | { type: 'RESET_DEFAULT_QUESTIONS' }
+  | { type: 'RESET_DEFAULT_QUESTIONS'; questions: Question[] }
   | { type: 'START_NEXT_ROUND'; keepScores: boolean }
   | { type: 'RESTORE_BACKUP_STATE'; state: GameState }
   | {
@@ -112,14 +112,14 @@ export function buildBrainRingQueue(
   return shuffleArray(availableIds);
 }
 
-export function createInitialGameState(): GameState {
+export function createInitialGameState(questions: Question[] = []): GameState {
   return {
     version: CURRENT_STATE_VERSION,
     screen: 'start',
     mode: 'topics',
     roundNumber: 1,
     teams: createInitialTeams(2),
-    questions: INITIAL_QUESTIONS,
+    questions,
     usedQuestionIds: [],
     questionOutcomes: {},
     activeQuestionId: null,
@@ -194,6 +194,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     case 'START_NEW_GAME': {
       const { mode, teams, timerDuration, soundEnabled, simplifiedEffects } =
         action.payload;
+      const questions = action.payload.questions ?? state.questions;
       const safeTeams: Team[] = teams.slice(0, MAX_TEAMS).map((t, idx) => ({
         id: `team_${idx + 1}_${now.toString(36).slice(-3)}`,
         name: t.name.trim() || `${idx + 1}-команда`,
@@ -203,10 +204,10 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         sortOrder: idx + 1,
       }));
       const queue =
-        mode === 'brainring' ? buildBrainRingQueue(state.questions, []) : [];
+        mode === 'brainring' ? buildBrainRingQueue(questions, []) : [];
       const firstQuestionId = mode === 'brainring' ? (queue[0] ?? null) : null;
       const firstQuestion = firstQuestionId
-        ? state.questions.find((q) => q.id === firstQuestionId) ?? null
+        ? questions.find((q) => q.id === firstQuestionId) ?? null
         : null;
 
       return {
@@ -215,6 +216,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         mode,
         roundNumber: 1,
         teams: safeTeams,
+        questions,
         usedQuestionIds: [],
         questionOutcomes: {},
         activeQuestionId: firstQuestionId,
@@ -274,7 +276,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         timer: {
           duration: state.timer.duration,
           remaining: state.timer.duration,
-          isRunning: false,
+          isRunning: targetQuestion.type !== 'video',
           expired: false,
         },
         videoPlayback: createInitialVideoPlaybackForQuestion(targetQuestion),
@@ -806,11 +808,11 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     case 'RESET_DEFAULT_QUESTIONS': {
       const nextQueue =
         state.mode === 'brainring'
-          ? buildBrainRingQueue(INITIAL_QUESTIONS, [])
+          ? buildBrainRingQueue(action.questions, [])
           : [];
       return {
         ...state,
-        questions: INITIAL_QUESTIONS,
+        questions: action.questions,
         usedQuestionIds: [],
         questionOutcomes: {},
         brainRingQueue: nextQueue,
@@ -941,8 +943,10 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       }
 
       if (action.action === 'show_question') {
+        if (current.stage !== 'video') return state;
         return {
           ...state,
+          timer: { ...state.timer, isRunning: state.timer.remaining > 0 && !state.timer.expired },
           videoPlayback: {
             ...current,
             stage: 'question',
@@ -996,12 +1000,19 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
             ? { answer: action.patch.answer.trim() }
             : {}),
           video: nextVideo,
+          ...(action.patch.video === null && action.patch.question?.trim() ? { type: 'text' as const } : {}),
           points: 10 as const,
         };
       });
       return {
         ...state,
         questions: updated,
+        ...(action.questionId === state.activeQuestionId && action.patch.video === null && action.patch.question?.trim()
+          ? {
+              videoPlayback: createIdleVideoPlayback(),
+              timer: { ...state.timer, remaining: state.timer.duration, isRunning: true, expired: false },
+            }
+          : {}),
         updatedAt: now,
       };
     }

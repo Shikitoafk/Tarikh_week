@@ -3,7 +3,7 @@ services:
     name: zerde-quiz-show
     runtime: node
     plan: free
-    buildCommand: npm ci && npm run build
+    buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
@@ -11,3 +11,5 @@ services:
         value: production
       - key: SERVE_STATIC
         value: "1"
+      - key: ZERDE_ORGANIZER_KEY
+        generateValue: true

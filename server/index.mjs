@@ -37,6 +37,7 @@ const VIDEO_EXT_BY_MIME = {
 function sendJson(res, status, data) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET,POST,PATCH,DELETE,OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type,Authorization',
@@ -173,6 +174,8 @@ export function createZerdeServer({
   serveStatic = process.env.SERVE_STATIC !== '0' && fs.existsSync(DIST_DIR),
   joinRateLimit = 45,
   invalidCodeRateLimit = 12,
+  organizerKey = process.env.ZERDE_ORGANIZER_KEY?.trim() || '',
+  requireOrganizerKey = process.env.NODE_ENV === 'production' || Boolean(organizerKey),
 } = {}) {
   const store = new ZerdeRoomStore({
     persistPath,
@@ -185,6 +188,25 @@ export function createZerdeServer({
   );
   // Map<roomId, Set<{ ws, role, participantId, token }>>
   const roomSockets = new Map();
+  const organizerDigest = organizerKey
+    ? crypto.createHash('sha256').update(organizerKey).digest()
+    : null;
+
+  function checkOrganizer(key, req) {
+    if (!requireOrganizerKey) return;
+    if (!organizerDigest) {
+      throw new ApiError(503, 'HOST_SETUP_REQUIRED', 'Жүргізуші кілті серверде бапталмаған.');
+    }
+    const supplied = typeof key === 'string' ? key.trim() : '';
+    if (!supplied) {
+      throw new ApiError(401, 'ORGANIZER_KEY_REQUIRED', 'Жүргізуші кілтін енгізіңіз.');
+    }
+    const digest = crypto.createHash('sha256').update(supplied).digest();
+    if (!crypto.timingSafeEqual(digest, organizerDigest)) {
+      store.checkRateLimit(`organizer:${getClientIp(req)}`, 8, 60_000);
+      throw new ApiError(401, 'ORGANIZER_KEY_INVALID', 'Жүргізуші кілті дұрыс емес.');
+    }
+  }
 
   function broadcastRoom(record) {
     const clients = roomSockets.get(record.room.id);
@@ -244,6 +266,8 @@ export function createZerdeServer({
           rooms: store.rooms.size,
           persistence: Boolean(persistPath),
           serveStatic,
+          organizerKeyRequired: requireOrganizerKey,
+          organizerReady: !requireOrganizerKey || Boolean(organizerDigest),
           serverTime: Date.now(),
         });
         return;
@@ -251,8 +275,16 @@ export function createZerdeServer({
 
       if (pathname === '/api/rooms' && req.method === 'POST') {
         const body = await readJsonBody(req);
+        checkOrganizer(body?.organizerKey, req);
         const created = store.createRoom(body);
         sendJson(res, 201, created);
+        return;
+      }
+
+      if (pathname === '/api/host/question-bank' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        checkOrganizer(body?.organizerKey, req);
+        sendJson(res, 200, { questions: store.getOrganizerQuestionBank() });
         return;
       }
 
@@ -437,9 +469,9 @@ export function createZerdeServer({
           } else if (actionPath === 'reject-buzz' && req.method === 'POST') {
             record = store.rejectBuzz(token, code);
           } else if (actionPath === 'award' && req.method === 'POST') {
-            record = store.awardQuestion(token, code, body.teamId);
+            record = store.awardQuestion(token, code, body.teamId, body.questionId);
           } else if (actionPath === 'no-points' && req.method === 'POST') {
-            record = store.finishQuestionNoPoints(token, code);
+            record = store.finishQuestionNoPoints(token, code, body.questionId);
           } else if (actionPath === 'undo' && req.method === 'POST') {
             record = store.undoLastScore(token, code);
           } else if (actionPath === 'adjust-score' && req.method === 'POST') {
@@ -476,7 +508,7 @@ export function createZerdeServer({
       }
 
       // Static file serving for single-service cloud hosting (Render / Railway)
-      if (serveStatic && fs.existsSync(DIST_DIR) && req.method === 'GET') {
+      if (serveStatic && !pathname.startsWith('/api/') && fs.existsSync(DIST_DIR) && req.method === 'GET') {
         const safePath = pathname === '/' ? '/index.html' : pathname;
         const resolved = path.resolve(DIST_DIR, `.${safePath}`);
         if (
@@ -519,7 +551,7 @@ export function createZerdeServer({
     }
   });
 
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
 
   server.on('upgrade', (request, socket, head) => {
     const urlObj = new URL(request.url || '/', 'http://localhost');
@@ -593,7 +625,7 @@ export function createZerdeServer({
         set.delete(entry);
         if (set.size === 0) roomSockets.delete(roomId);
       }
-      if (token) {
+      if (token && ![...(set ?? [])].some((client) => client.token === token && client.ws.readyState === 1)) {
         const updatedRecord = store.setPresence(token, false);
         if (updatedRecord) broadcastRoom(updatedRecord);
       }

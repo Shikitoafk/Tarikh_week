@@ -51,6 +51,7 @@ export interface Question {
   video?: QuestionVideoMedia;
   explanation?: string;
   answerImage?: QuestionAnswerImage;
+  fallback?: { question: string; answer: string; hint: string };
   points: 10;
 }
 

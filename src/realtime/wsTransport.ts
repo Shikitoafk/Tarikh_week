@@ -1,3 +1,4 @@
+import { validateQuestionBank } from '../data/questions';
 import type { QuestionVideoMedia } from '../types/game';
 import type {
   BuzzSubmitResult,
@@ -59,6 +60,7 @@ async function apiRequest<T>(
     method: options.method ?? 'GET',
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    signal: AbortSignal.timeout(15_000),
   });
 
   const data = (await res.json().catch(() => ({}))) as T & {
@@ -69,12 +71,28 @@ async function apiRequest<T>(
   if (!res.ok && !(options.allowStatuses ?? []).includes(res.status)) {
     throw new HttpApiError(
       res.status,
-      data.message || `Сервер қатесі (${res.status})`,
+      data.message || (res.status === 404
+        ? 'Онлайн ойын сервері осы мекенжайға қосылмаған.'
+        : `Сервер қатесі (${res.status})`),
       data.code,
     );
   }
 
   return data;
+}
+
+export async function fetchOrganizerQuestionBank(organizerKey?: string) {
+  const data = await apiRequest<{ questions: unknown }>('/api/host/question-bank', {
+    method: 'POST',
+    body: { organizerKey },
+  });
+  const result = validateQuestionBank(data.questions);
+  if (!result.valid) throw new Error(result.error);
+  return result.questions;
+}
+
+export function fetchOrganizerSettings() {
+  return apiRequest<{ organizerKeyRequired: boolean }>('/api/health');
 }
 
 export const wsTransport: MultiplayerTransport = {
@@ -347,23 +365,24 @@ export const wsTransport: MultiplayerTransport = {
     );
   },
 
-  awardQuestion(credentials, teamId) {
+  awardQuestion(credentials, teamId, questionId) {
     return apiRequest<RoomSnapshot>(
       `/api/rooms/${encodeURIComponent(credentials.code)}/host/award`,
       {
         method: 'POST',
         token: credentials.token,
-        body: { teamId },
+        body: { teamId, questionId },
       },
     );
   },
 
-  finishQuestionNoPoints(credentials) {
+  finishQuestionNoPoints(credentials, questionId) {
     return apiRequest<RoomSnapshot>(
       `/api/rooms/${encodeURIComponent(credentials.code)}/host/no-points`,
       {
         method: 'POST',
         token: credentials.token,
+        body: { questionId },
       },
     );
   },
