@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createZerdeServer } from '../server/index.mjs';
 
 const key = process.env.ZERDE_E2E_ORGANIZER_KEY ?? 'local-automated-school-rehearsal';
@@ -123,6 +124,55 @@ test('host, two phones and projector share the lobby, buzzer, scores and finale'
     await expect(projector.getByText(/жеңімпаз/i).first()).toBeVisible();
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
+  }
+});
+
+test('W04 shows its missing-video warning and synchronizes the text alternative', async ({ browser, page: host }) => {
+  const projectorContext = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+  try {
+    const code = await setup(host);
+    const projector = await projectorContext.newPage();
+    await projector.goto(origin + '/?view=projector&room=' + code);
+    await host.getByRole('button', { name: 'ОЙЫНДЫ БАСТАУ', exact: true }).click();
+    await host.getByRole('button', { name: /\(W04\)/ }).click();
+    await expect(host.getByText('Видеоүзінді әлі қосылмаған', { exact: true })).toBeVisible();
+    await expect(host.getByRole('button', { name: 'Сұрақты көрсету', exact: true })).toBeDisabled();
+    await expect(projector.getByText(/Жүргізуші видеоүзіндіні іске қосқанша/)).toBeVisible();
+    await expect(projector.getByText(/кейіпкердің шұлығы/)).toHaveCount(0);
+    await host.getByRole('button', { name: /Костюм түсі.*нұсқасына ауыстыру/ }).click();
+    await expect(projector.getByText(/кейіпкердің костюмі/)).toBeVisible();
+    await expect(projector.getByText('Қызыл түсті.', { exact: true })).toHaveCount(0);
+    await host.getByRole('button', { name: 'ЖАУАПТЫ КӨРСЕТУ', exact: true }).click();
+    await expect(projector.getByText('Қызыл түсті.', { exact: true })).toBeVisible();
+  } finally {
+    await projectorContext.close();
+  }
+});
+
+test('an uploaded clip plays on the projector and starts the timer when it ends', async ({ browser, page: host }) => {
+  const projectorContext = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+  try {
+    const code = await setup(host);
+    const projector = await projectorContext.newPage();
+    await projector.goto(origin + '/?view=projector&room=' + code);
+    await host.getByRole('button', { name: 'ОЙЫНДЫ БАСТАУ', exact: true }).click();
+    await host.getByRole('button', { name: /\(W04\)/ }).click();
+    const clip = fileURLToPath(new URL('./synthetic-clip.webm', import.meta.url));
+    await host.locator('input[type=file][accept*="video/webm"]').setInputFiles(clip);
+    const projection = projector.locator('video');
+    await expect(projection).toBeVisible();
+    await expect.poll(() => projection.evaluate((video) => video.readyState)).toBeGreaterThan(1);
+    await expect(projector.getByText(/кейіпкердің шұлығы/)).toHaveCount(0);
+    const stageChange = host.waitForResponse((response) =>
+      response.url().endsWith('/host/video') &&
+      response.request().postDataJSON()?.action === 'show_question',
+    );
+    await host.getByRole('button', { name: 'Ойнату', exact: true }).click();
+    await expect.poll(() => projection.evaluate((video) => video.currentTime)).toBeGreaterThan(0);
+    expect((await (await stageChange).json()).session.timerIsRunning).toBe(true);
+    await expect(projector.getByText(/кейіпкердің шұлығы/)).toBeVisible();
+  } finally {
+    await projectorContext.close();
   }
 });
 
