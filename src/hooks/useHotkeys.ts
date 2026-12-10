@@ -26,7 +26,8 @@ export function useHotkeys(handlers: HotkeyHandlers): void {
           tag === 'input' ||
           tag === 'textarea' ||
           tag === 'select' ||
-          target.isContentEditable
+          target.isContentEditable ||
+          ((event.key === 'Enter' || event.key === ' ') && target.closest('button, a[href]'))
         ) {
           return;
         }

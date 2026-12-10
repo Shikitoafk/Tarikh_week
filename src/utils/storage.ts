@@ -7,22 +7,21 @@ import {
 } from '../data/questions';
 import type { GameState, Question } from '../types/game';
 import questionCategoryMoves from '../data/questionCategoryMoves.json';
+import { STATIC_QUESTIONS } from '../data/staticQuestions';
 import { computeGameStats, computeRankings } from './shuffle';
 import { createIdleVideoPlayback } from './video';
 
 export const ACTIVE_STATE_KEY = 'zerde_active_state_v1';
 export const SAVED_SESSION_KEY = 'zerde_saved_session_v1';
 
-declare const __PUBLIC_VIDEO_UPDATES__: Array<Pick<Question, 'id' | 'question' | 'video'>>;
-
 function updateSavedQuestion(q: Question): Question {
   const move = questionCategoryMoves[q.id as keyof typeof questionCategoryMoves];
-  const videoUpdate = __PUBLIC_VIDEO_UPDATES__.find(({ id }) => id === q.id);
+  const updated = STATIC_QUESTIONS.find(({ id }) => id === q.id);
   return {
     ...q,
     ...(move && q.category === move.from ? { category: move.to as Question['category'] } : {}),
-    ...(!q.video?.src && videoUpdate?.question === q.question
-      ? { type: 'video' as const, video: videoUpdate.video }
+    ...(!q.video?.src && updated?.video && updated.question === q.question
+      ? { type: 'video' as const, video: updated.video }
       : {}),
   };
 }

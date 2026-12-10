@@ -9,6 +9,7 @@ import React, {
   useState,
 } from 'react';
 import type { GameState } from '../types/game';
+import { STATIC_QUESTIONS } from '../data/staticQuestions';
 import { soundEngine } from '../utils/sound';
 import {
   ACTIVE_STATE_KEY,
@@ -59,6 +60,7 @@ function initState(isProjector: boolean): GameState {
   if (active) {
     return {
       ...active,
+      questions: active.questions.length ? active.questions : STATIC_QUESTIONS,
       timer: {
         ...active.timer,
         // Pause timer automatically on fresh page reload unless mirrored live
@@ -66,7 +68,7 @@ function initState(isProjector: boolean): GameState {
       },
     };
   }
-  return createInitialGameState();
+  return createInitialGameState(STATIC_QUESTIONS);
 }
 
 export const GameProvider: React.FC<{ children: React.ReactNode }> = ({

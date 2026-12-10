@@ -519,7 +519,6 @@ export const VideoQuestionPlayer: React.FC<VideoQuestionPlayerProps> = ({
 
           <button
             type="button"
-            disabled={questionId === 'W04' && (!hasClip || mediaError)}
             onClick={() => onControl('show_question')}
             className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#E9BC64] to-[#f4ce7e] px-5 py-2.5 font-broadcast text-xs font-extrabold tracking-wider text-[#091326] uppercase shadow-[0_8px_22px_-6px_rgba(233,188,100,0.6)] transition enabled:hover:-translate-y-0.5 disabled:opacity-45 sm:text-sm"
           >

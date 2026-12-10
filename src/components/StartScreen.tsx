@@ -6,19 +6,13 @@ import {
   Minimize2,
   MonitorPlay,
   Play,
-  Radio,
   RotateCcw,
-  Smartphone,
   Sparkles,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { CATEGORIES } from '../data/questions';
 import { useFullscreen } from '../hooks/useFullscreen';
-import {
-  loadSavedHostBackup,
-  useMultiplayer,
-} from '../realtime/MultiplayerContext';
 import { useGame } from '../store/GameContext';
 import { OrnamentDivider, ShanyrakHalo } from './KazakhOrnament';
 
@@ -32,9 +26,7 @@ export const StartScreen: React.FC = () => {
     setRulesOpen,
     showToast,
   } = useGame();
-  const { resumeHostBackup } = useMultiplayer();
   const { isFullscreen, toggleFullscreen } = useFullscreen();
-  const hostBackup = loadSavedHostBackup();
 
   const hasResumableGame =
     Boolean(savedSession) &&
@@ -48,15 +40,6 @@ export const StartScreen: React.FC = () => {
       state: { ...savedSession, screen: 'game' },
     });
     showToast('Сақталған ойын жалғастырылды', 'gold');
-  };
-
-  const handleResumeHostRoom = async () => {
-    const ok = await resumeHostBackup();
-    if (!ok) {
-      showToast('Бөлме сессиясы аяқталған', 'danger');
-    } else {
-      showToast('Онлайн бөлме қалпына келтірілді', 'gold');
-    }
   };
 
   return (
@@ -167,15 +150,6 @@ export const StartScreen: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => dispatch({ type: 'NAVIGATE', screen: 'join' })}
-                className="flex w-full items-center justify-center gap-2.5 rounded-2xl border border-[#10C5C7]/60 bg-[#10C5C7]/14 px-7 py-4 font-broadcast text-base font-bold tracking-wider text-[#10C5C7] transition hover:-translate-y-0.5 hover:bg-[#10C5C7]/24 sm:w-auto sm:min-w-[220px]"
-              >
-                <Smartphone className="h-5 w-5" />
-                <span>ОЙЫНҒА ҚОСЫЛУ</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={() => setRulesOpen(true)}
                 className="flex w-full items-center justify-center gap-2.5 rounded-2xl border border-[#E9BC64]/45 bg-[#162640]/80 px-7 py-4 font-broadcast text-base font-bold tracking-wider text-[#F4F7FB] transition hover:-translate-y-0.5 hover:border-[#E9BC64] hover:bg-[#1D3254] sm:w-auto sm:min-w-[180px]"
               >
@@ -186,28 +160,6 @@ export const StartScreen: React.FC = () => {
           ) : (
             <div className="mt-8 rounded-full border border-[#10C5C7]/40 bg-[#162640]/80 px-6 py-2.5 text-sm font-semibold text-[#10C5C7]">
               Проектор экраны · Жүргізушінің ойынды бастауын күтуде
-            </div>
-          )}
-
-          {/* Resume Hosted Online Room Banner */}
-          {!isProjector && hostBackup && (
-            <div className="stage-panel-cyan mt-6 flex w-full max-w-xl flex-col items-start justify-between gap-3 rounded-2xl px-5 py-3.5 text-left sm:flex-row sm:items-center">
-              <div>
-                <div className="flex items-center gap-2 text-xs font-bold tracking-wider text-[#10C5C7] uppercase">
-                  <Radio className="h-3.5 w-3.5" />
-                  Онлайн ойын бөлмесі ашық (#{hostBackup.code})
-                </div>
-                <div className="mt-0.5 text-xs text-[#C8D6EA]">
-                  Жүргізуші ретінде бөлмеге қайта қосылуға болады.
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => void handleResumeHostRoom()}
-                className="shrink-0 rounded-xl bg-[#10C5C7] px-4 py-2 text-xs font-extrabold text-[#091326] transition hover:bg-[#27dcde]"
-              >
-                БӨЛМЕГЕ ОРАЛУ
-              </button>
             </div>
           )}
 

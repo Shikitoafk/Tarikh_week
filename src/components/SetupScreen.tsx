@@ -11,19 +11,21 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
-import { DEFAULT_TEAM_PRESETS, TEAM_COLOR_PALETTE } from '../data/questions';
+import { DEFAULT_TEAM_PRESETS, MAX_TEAMS, MIN_TEAMS, TEAM_COLOR_PALETTE } from '../data/questions';
+import { STATIC_QUESTIONS } from '../data/staticQuestions';
 import { useGame } from '../store/GameContext';
 import type { GameMode, TimerDuration } from '../types/game';
 import { OrnamentDivider } from './KazakhOrnament';
 
 const TIMER_OPTIONS: TimerDuration[] = [30, 45, 60];
+const TEAM_COUNTS = Array.from({ length: MAX_TEAMS - MIN_TEAMS + 1 }, (_, index) => MIN_TEAMS + index);
 
 export const SetupScreen: React.FC = () => {
   const { state, dispatch, showToast } = useGame();
 
   const [mode, setMode] = useState<GameMode>(state.mode);
   const [teamCount, setTeamCount] = useState<number>(
-    Math.max(2, Math.min(6, state.teams.length || 2)),
+    Math.max(MIN_TEAMS, Math.min(MAX_TEAMS, state.teams.length)),
   );
   const [teamDrafts, setTeamDrafts] = useState<
     Array<{ name: string; color: string }>
@@ -62,6 +64,7 @@ export const SetupScreen: React.FC = () => {
         timerDuration,
         soundEnabled,
         simplifiedEffects,
+        questions: STATIC_QUESTIONS,
       },
     });
     showToast(
@@ -242,16 +245,16 @@ export const SetupScreen: React.FC = () => {
             </div>
           </div>
 
-          {/* Right column: Teams 2..6 */}
+          {/* Teams */}
           <div className="lg:col-span-7">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <label className="flex items-center gap-2 text-xs font-bold tracking-[0.16em] text-[#9BB0CE] uppercase">
                 <Users className="h-4 w-4 text-[#E9BC64]" />
-                Командалар саны (2 – 6)
+                Командалар саны ({MIN_TEAMS} – {MAX_TEAMS})
               </label>
 
-              <div className="flex items-center gap-1.5">
-                {[2, 3, 4, 5, 6].map((num) => (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {TEAM_COUNTS.map((num) => (
                   <button
                     key={num}
                     type="button"
@@ -321,7 +324,7 @@ export const SetupScreen: React.FC = () => {
         {/* Footer Submit */}
         <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-6">
           <div className="text-xs text-[#9BB0CE]">
-            Барлығы <strong className="text-[#F4F7FB]">{state.questions.length}</strong> сұрақ · Әр дұрыс жауап <strong className="text-[#E9BC64]">10 балл</strong>
+            Барлығы <strong className="text-[#F4F7FB]">{STATIC_QUESTIONS.length}</strong> сұрақ · Әр дұрыс жауап <strong className="text-[#E9BC64]">10 балл</strong>
           </div>
 
           <button

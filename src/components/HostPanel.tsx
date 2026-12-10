@@ -35,7 +35,7 @@ import {
   TEAM_EMBLEMS,
 } from '../data/questions';
 import { useMultiplayer } from '../realtime/MultiplayerContext';
-import { fetchOrganizerQuestionBank } from '../realtime/wsTransport';
+import { STATIC_QUESTIONS } from '../data/staticQuestions';
 import { useGame } from '../store/GameContext';
 import type { CategoryId, Question, QuestionVideoMedia, Team } from '../types/game';
 import { soundEngine } from '../utils/sound';
@@ -1034,14 +1034,9 @@ export const HostPanel: React.FC<HostPanelProps> = ({
                       {!isMp && (
                         <button
                           type="button"
-                          onClick={async () => {
-                            try {
-                              const questions = await fetchOrganizerQuestionBank();
-                              dispatch({ type: 'RESET_DEFAULT_QUESTIONS', questions });
-                              showToast('Бастапқы сұрақтар қалпына келтірілді', 'gold');
-                            } catch {
-                              showToast('Бастапқы сұрақтарды қалпына келтіру үшін JSON файлын импорттаңыз.', 'danger');
-                            }
+                          onClick={() => {
+                            dispatch({ type: 'RESET_DEFAULT_QUESTIONS', questions: STATIC_QUESTIONS });
+                            showToast('Бастапқы сұрақтар қалпына келтірілді', 'gold');
                           }}
                           className="text-xs font-semibold text-[#E9BC64] underline-offset-2 hover:underline"
                         >

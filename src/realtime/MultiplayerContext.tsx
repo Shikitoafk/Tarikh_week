@@ -197,8 +197,9 @@ export function loadSavedHostBackup(): SessionCredentials | null {
   }
 }
 
-export const MultiplayerProvider: React.FC<{ children: React.ReactNode }> = ({
+export const MultiplayerProvider: React.FC<{ children: React.ReactNode; localOnly?: boolean }> = ({
   children,
+  localOnly = false,
 }) => {
   const backendMode = useMemo(() => getBackendMode(), []);
   const transport: MultiplayerTransport = useMemo(
@@ -206,10 +207,12 @@ export const MultiplayerProvider: React.FC<{ children: React.ReactNode }> = ({
     [backendMode],
   );
 
-  const urlInfo = useMemo(() => readInitialUrlParams(), []);
+  const urlInfo = useMemo(() => localOnly
+    ? { joinCode: null, projectorRoomCode: null, isProjectorView: false }
+    : readInitialUrlParams(), [localOnly]);
 
   const [credentials, setCredentials] = useState<SessionCredentials | null>(
-    () => (urlInfo.isProjectorView ? null : loadSessionCredentials()),
+    () => (localOnly || urlInfo.isProjectorView ? null : loadSessionCredentials()),
   );
   const [projectorRoomCode] = useState<string | null>(() =>
     urlInfo.isProjectorView ? urlInfo.projectorRoomCode : null,
