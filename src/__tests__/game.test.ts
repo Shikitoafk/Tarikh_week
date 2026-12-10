@@ -578,7 +578,7 @@ describe('Targeted 6-Question Update & Category 5 Title (v3)', () => {
   });
 });
 
-describe('Targeted Cinema, Local Oskemen & Video Questions (v4)', () => {
+describe('Targeted Cinema, Local Oskemen & Video Questions', () => {
   it('keeps all 50 questions (10 per category, 10 points each) and updates W04, H02, A01 accurately', () => {
     expect(INITIAL_QUESTIONS).toHaveLength(50);
     expect(INITIAL_QUESTIONS.every((q) => q.points === 10)).toBe(true);
@@ -600,16 +600,22 @@ describe('Targeted Cinema, Local Oskemen & Video Questions (v4)', () => {
       answer: 'Ақ түсті.',
       points: 10,
     });
-    expect(byId.get('W04')?.video?.ready).toBe(false);
-    expect(byId.get('W04')?.video?.src).toBe('');
+    expect(byId.get('W04')?.video).toMatchObject({
+      sourceKind: 'embed',
+      src: 'https://www.youtube.com/watch?v=Tl5zk46i0Bs',
+      startSeconds: 25,
+      endSeconds: 37,
+      ready: true,
+    });
 
     expect(byId.get('H02')).toMatchObject({
       id: 'H02',
       category: 'kazakhstan-history',
-      type: 'text',
+      type: 'video',
       hint: 'ҚАЗАҚ КИНОСЫ · 1963',
       question: '«Менің атым Қожа» фильміндегі Қожаның анасының есімі кім?',
       answer: 'Миллат.',
+      video: { sourceKind: 'file', src: '', ready: false },
       points: 10,
     });
 
@@ -650,8 +656,8 @@ describe('Targeted Cinema, Local Oskemen & Video Questions (v4)', () => {
       expect(yt.normalizedSrc).toContain('youtube-nocookie.com/embed/dQw4w9WgXcQ');
     }
 
-    const ytShort = parseVideoInputUrl('https://youtu.be/dQw4w9WgXcQ');
-    expect(ytShort.valid).toBe(true);
+    const ytShort = parseVideoInputUrl('https://youtu.be/dQw4w9WgXcQ?t=25s&end=37');
+    expect(ytShort).toMatchObject({ valid: true, startSeconds: 25, endSeconds: 37 });
 
     const vimeo = parseVideoInputUrl('https://vimeo.com/123456789');
     expect(vimeo.valid).toBe(true);
@@ -710,7 +716,7 @@ describe('Targeted Cinema, Local Oskemen & Video Questions (v4)', () => {
     );
   });
 
-  it('migrates v3 saved state to v4 updating W04, H02, A01 without resetting scores or history', () => {
+  it('migrates v3 saved state updating W04, H02, A01 without resetting scores or history', () => {
     const base = startTestGame('topics');
     const oldV3State = {
       ...base,

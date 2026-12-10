@@ -11,6 +11,8 @@ export type ParsedVideoResult =
       sourceKind: VideoSourceKind;
       normalizedSrc: string;
       embedUrl?: string;
+      startSeconds?: number;
+      endSeconds?: number;
       provider: 'youtube' | 'vimeo' | 'file';
     }
   | {
@@ -98,6 +100,10 @@ export function buildYouTubeEmbedUrl(
   return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?${params.toString()}`;
 }
 
+function readSeconds(value: string | null): number | undefined {
+  return value && /^\d+s?$/.test(value) ? Number.parseInt(value, 10) : undefined;
+}
+
 export function parseVideoInputUrl(
   rawUrl: string,
   opts?: { startSeconds?: number; endSeconds?: number },
@@ -140,12 +146,19 @@ export function parseVideoInputUrl(
 
   const ytId = extractYouTubeId(parsed);
   if (ytId) {
-    const embedUrl = buildYouTubeEmbedUrl(ytId, opts);
+    const startSeconds = opts?.startSeconds ?? readSeconds(parsed.searchParams.get('start') ?? parsed.searchParams.get('t'));
+    const requestedEnd = opts?.endSeconds ?? readSeconds(parsed.searchParams.get('end'));
+    const endSeconds = requestedEnd !== undefined && requestedEnd > (startSeconds ?? 0)
+      ? requestedEnd
+      : undefined;
+    const embedUrl = buildYouTubeEmbedUrl(ytId, { startSeconds, endSeconds });
     return {
       valid: true,
       sourceKind: 'embed',
       normalizedSrc: embedUrl,
       embedUrl,
+      startSeconds,
+      endSeconds,
       provider: 'youtube',
     };
   }

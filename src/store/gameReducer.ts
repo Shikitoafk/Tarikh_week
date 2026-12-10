@@ -978,6 +978,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     }
 
     case 'UPDATE_QUESTION_MEDIA': {
+      const updatesActiveQuestion = action.questionId === state.activeQuestionId;
       const updated = state.questions.map((q) => {
         if (q.id !== action.questionId) return q;
         const nextVideo =
@@ -1007,7 +1008,15 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       return {
         ...state,
         questions: updated,
-        ...(action.questionId === state.activeQuestionId && action.patch.video === null && action.patch.question?.trim()
+        ...(updatesActiveQuestion && action.patch.video && state.videoPlayback.stage === 'video'
+          ? {
+              videoPlayback: {
+                ...createInitialVideoPlaybackForQuestion(updated.find((q) => q.id === action.questionId)),
+                syncSeq: state.videoPlayback.syncSeq + 1,
+              },
+            }
+          : {}),
+        ...(updatesActiveQuestion && action.patch.video === null && action.patch.question?.trim()
           ? {
               videoPlayback: createIdleVideoPlayback(),
               timer: { ...state.timer, remaining: state.timer.duration, isRunning: true, expired: false },

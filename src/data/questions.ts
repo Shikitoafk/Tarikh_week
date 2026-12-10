@@ -40,7 +40,7 @@ export const VALID_CATEGORY_IDS = new Set<CategoryId>(
   CATEGORIES.map((c) => c.id),
 );
 
-export const CURRENT_STATE_VERSION = 4;
+export const CURRENT_STATE_VERSION = 5;
 
 export const UPDATED_V3_QUESTION_IDS = [
   'L01',
@@ -52,6 +52,7 @@ export const UPDATED_V3_QUESTION_IDS = [
 ] as const;
 
 export const UPDATED_V4_QUESTION_IDS = ['W04', 'H02', 'A01'] as const;
+export const UPDATED_V5_VIDEO_QUESTION_IDS = new Set(['W04', 'H02']);
 
 export const MIN_TEAMS = 2;
 export const MAX_TEAMS = 12;

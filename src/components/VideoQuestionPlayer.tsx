@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { QuestionVideoMedia, VideoPlaybackState } from '../types/game';
 import { getEmbedSrc, parseVideoInputUrl } from '../utils/video';
+import { loadYouTubeIframeApi, type YouTubePlayer } from '../utils/youtubePlayer';
 
 interface VideoQuestionPlayerProps {
   questionId: string;
@@ -46,25 +47,36 @@ export const VideoQuestionPlayer: React.FC<VideoQuestionPlayerProps> = ({
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const youtubeContainerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const autoAdvancedRef = useRef(false);
+  const onControlRef = useRef(onControl);
+  const lastYouTubeSync = useRef<{ player: YouTubePlayer; seq: number } | null>(null);
 
-  const [urlInput, setUrlInput] = useState(video?.src || '');
+  const [urlInput, setUrlInput] = useState(getEmbedSrc(video) || video?.src || '');
   const [urlError, setUrlError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [showSetup, setShowSetup] = useState(false);
   const [needsSoundUnlock, setNeedsSoundUnlock] = useState(false);
   const [mediaError, setMediaError] = useState(false);
+  const [youtubePlayer, setYoutubePlayer] = useState<YouTubePlayer | null>(null);
 
   const srcTrimmed = video?.src?.trim() || '';
   const hasClip = Boolean(srcTrimmed);
   const embedSrc = video?.sourceKind === 'embed' ? getEmbedSrc(video) : null;
+  const youtubeSrc = embedSrc?.startsWith('https://www.youtube-nocookie.com/') ? embedSrc : null;
+  const videoTitle = video?.title || questionId;
 
   useEffect(() => {
-    setUrlInput(video?.src || '');
+    onControlRef.current = onControl;
+  }, [onControl]);
+
+  useEffect(() => {
+    setUrlInput(embedSrc || video?.src || '');
     setMediaError(false);
+    setNeedsSoundUnlock(false);
     autoAdvancedRef.current = false;
-  }, [questionId, video?.src]);
+  }, [embedSrc, questionId, video?.src]);
 
   useEffect(() => {
     autoAdvancedRef.current = false;
@@ -110,42 +122,97 @@ export const VideoQuestionPlayer: React.FC<VideoQuestionPlayerProps> = ({
     serverOffsetMs,
   ]);
 
-  // Best-effort sync postMessage for YouTube / Vimeo official embeds
+  useEffect(() => {
+    const container = youtubeContainerRef.current;
+    if (!container || !youtubeSrc) return;
+
+    let disposed = false;
+    let player: YouTubePlayer | undefined;
+    const url = new URL(youtubeSrc);
+    url.searchParams.set('origin', window.location.origin);
+    const frame = document.createElement('iframe');
+    frame.src = url.href;
+    frame.title = videoTitle;
+    frame.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture';
+    frame.allowFullscreen = true;
+    frame.referrerPolicy = 'strict-origin-when-cross-origin';
+    frame.className = 'h-full w-full border-0';
+    container.append(frame);
+
+    loadYouTubeIframeApi().then((api) => {
+      if (disposed) return;
+      player = new api.Player(frame, {
+        events: {
+          onReady: ({ target }) => {
+            if (!disposed) setYoutubePlayer(target);
+          },
+          onStateChange: ({ data }) => {
+            if (disposed || !isHost || data !== api.PlayerState.ENDED || autoAdvancedRef.current) return;
+            autoAdvancedRef.current = true;
+            onControlRef.current('show_question');
+          },
+          onError: () => {
+            if (!disposed) setMediaError(true);
+          },
+          onAutoplayBlocked: ({ target }) => {
+            if (disposed) return;
+            target.mute();
+            setNeedsSoundUnlock(true);
+            target.playVideo();
+          },
+        },
+      });
+    }).catch(() => {
+      if (!disposed) setMediaError(true);
+    });
+
+    return () => {
+      disposed = true;
+      setYoutubePlayer(null);
+      player?.destroy();
+      frame.remove();
+    };
+  }, [isHost, videoTitle, youtubeSrc]);
+
+  useEffect(() => {
+    if (!youtubePlayer || !youtubeSrc) return;
+    if (lastYouTubeSync.current?.player === youtubePlayer && lastYouTubeSync.current.seq === playback.syncSeq) return;
+    lastYouTubeSync.current = { player: youtubePlayer, seq: playback.syncSeq };
+    if (!playback.isPlaying) {
+      youtubePlayer.pauseVideo();
+      return;
+    }
+
+    const url = new URL(youtubeSrc);
+    const offset = !isHost && playback.startedAt !== null
+      ? Math.max(0, (Date.now() + serverOffsetMs - playback.startedAt) / 1000)
+      : 0;
+    const endSeconds = video?.endSeconds;
+    const position = Math.max(video?.startSeconds ?? 0, playback.positionSec + offset);
+    if (endSeconds !== undefined && position >= endSeconds) return;
+    youtubePlayer.loadVideoById({
+      videoId: decodeURIComponent(url.pathname.split('/').at(-1) ?? ''),
+      startSeconds: position,
+      endSeconds,
+    });
+  }, [isHost, playback, serverOffsetMs, video?.endSeconds, video?.startSeconds, youtubePlayer, youtubeSrc]);
+
+  // Vimeo players keep their existing playback controls.
   useEffect(() => {
     const frame = iframeRef.current;
     if (!frame?.contentWindow || video?.sourceKind !== 'embed' || !embedSrc) {
       return;
     }
-    try {
-      if (embedSrc.includes('youtube')) {
-        frame.contentWindow.postMessage(
-          JSON.stringify({
-            event: 'command',
-            func: playback.isPlaying ? 'playVideo' : 'pauseVideo',
-            args: [],
-          }),
-          '*',
-        );
-      } else if (embedSrc.includes('vimeo')) {
-        frame.contentWindow.postMessage(
-          JSON.stringify({
-            method: playback.isPlaying ? 'play' : 'pause',
-          }),
-          '*',
-        );
-      }
-    } catch {
-      // Ignore cross-origin postMessage readiness errors
-    }
+    frame.contentWindow.postMessage(
+      JSON.stringify({ method: playback.isPlaying ? 'play' : 'pause' }),
+      new URL(embedSrc).origin,
+    );
   }, [embedSrc, video?.sourceKind, playback.isPlaying, playback.syncSeq]);
 
   const handleAttachByUrl = async (e: React.FormEvent) => {
     e.preventDefault();
     setUrlError(null);
-    const parsed = parseVideoInputUrl(urlInput, {
-      startSeconds: video?.startSeconds,
-      endSeconds: video?.endSeconds,
-    });
+    const parsed = parseVideoInputUrl(urlInput);
     if (!parsed.valid) {
       setUrlError(parsed.error);
       return;
@@ -154,8 +221,8 @@ export const VideoQuestionPlayer: React.FC<VideoQuestionPlayerProps> = ({
       sourceKind: parsed.sourceKind,
       src: parsed.normalizedSrc,
       title: video?.title,
-      startSeconds: video?.startSeconds,
-      endSeconds: video?.endSeconds,
+      startSeconds: parsed.startSeconds,
+      endSeconds: parsed.endSeconds,
       fallbackNote: video?.fallbackNote,
       ready: true,
     });
@@ -176,8 +243,8 @@ export const VideoQuestionPlayer: React.FC<VideoQuestionPlayerProps> = ({
           sourceKind: 'file',
           src: res.url,
           title: video?.title || file.name,
-          startSeconds: video?.startSeconds,
-          endSeconds: video?.endSeconds,
+          startSeconds: video?.sourceKind === 'file' ? video.startSeconds : undefined,
+          endSeconds: video?.sourceKind === 'file' ? video.endSeconds : undefined,
           fallbackNote: video?.fallbackNote,
           ready: true,
         });
@@ -195,8 +262,8 @@ export const VideoQuestionPlayer: React.FC<VideoQuestionPlayerProps> = ({
       sourceKind: 'file',
       src: objectUrl,
       title: video?.title || file.name,
-      startSeconds: video?.startSeconds,
-      endSeconds: video?.endSeconds,
+      startSeconds: video?.sourceKind === 'file' ? video.startSeconds : undefined,
+      endSeconds: video?.sourceKind === 'file' ? video.endSeconds : undefined,
       fallbackNote: video?.fallbackNote,
       ready: true,
     });
@@ -204,6 +271,12 @@ export const VideoQuestionPlayer: React.FC<VideoQuestionPlayerProps> = ({
   };
 
   const handleUnlockAudio = () => {
+    if (youtubePlayer) {
+      youtubePlayer.unMute();
+      setNeedsSoundUnlock(false);
+      if (playback.isPlaying) youtubePlayer.playVideo();
+      return;
+    }
     const el = videoRef.current;
     if (!el) return;
     el.muted = false;
@@ -304,12 +377,14 @@ export const VideoQuestionPlayer: React.FC<VideoQuestionPlayerProps> = ({
       {/* Player Viewport */}
       {hasClip && !mediaError ? (
         <div className="relative overflow-hidden rounded-2xl border border-[#10C5C7]/45 bg-[#040914] shadow-[0_16px_44px_-12px_rgba(16,197,199,0.38)]">
-          {video?.sourceKind === 'embed' && embedSrc ? (
+          {youtubeSrc ? (
+            <div ref={youtubeContainerRef} className="aspect-video w-full" />
+          ) : video?.sourceKind === 'embed' && embedSrc ? (
             <div className="aspect-video w-full">
               <iframe
                 ref={iframeRef}
                 src={embedSrc}
-                title={video.title || questionId}
+                title={videoTitle}
                 allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
                 allowFullScreen
                 className="h-full w-full border-0"
@@ -391,7 +466,7 @@ export const VideoQuestionPlayer: React.FC<VideoQuestionPlayerProps> = ({
                   <button
                     type="button"
                     onClick={() =>
-                      onControl('pause', videoRef.current?.currentTime)
+                      onControl('pause', videoRef.current?.currentTime ?? youtubePlayer?.getCurrentTime())
                     }
                     className="inline-flex items-center gap-1.5 rounded-xl border border-[#E9BC64]/50 bg-[#E9BC64]/15 px-3.5 py-2 text-xs font-bold text-[#E9BC64] transition hover:bg-[#E9BC64]/25"
                   >
@@ -433,7 +508,7 @@ export const VideoQuestionPlayer: React.FC<VideoQuestionPlayerProps> = ({
 
           <button
             type="button"
-            disabled={!hasClip || mediaError}
+            disabled={questionId === 'W04' && (!hasClip || mediaError)}
             onClick={() => onControl('show_question')}
             className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#E9BC64] to-[#f4ce7e] px-5 py-2.5 font-broadcast text-xs font-extrabold tracking-wider text-[#091326] uppercase shadow-[0_8px_22px_-6px_rgba(233,188,100,0.6)] transition enabled:hover:-translate-y-0.5 disabled:opacity-45 sm:text-sm"
           >

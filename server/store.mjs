@@ -15,10 +15,11 @@ if (
   DEFAULT_QUESTIONS.some((q) => !q?.id || !q.question?.trim() || !q.answer?.trim() || q.points !== 10)
 ) throw new Error('The question bank must contain 50 unique questions with answers worth 10 points each.');
 
-export const BANK_VERSION = 4;
+export const BANK_VERSION = 5;
 const DEFAULT_QUESTION_BY_ID = new Map(DEFAULT_QUESTIONS.map((q) => [q.id, q]));
 const V3_UPDATED_IDS = new Set(['L01', 'L03', 'A01', 'A08', 'A09', 'A10']);
 const V4_UPDATED_IDS = new Set(['W04', 'H02', 'A01']);
+const V5_VIDEO_UPDATED_IDS = new Set(['W04', 'H02']);
 
 function createIdleVideoState() {
   return {
@@ -153,12 +154,18 @@ export class ZerdeRoomStore {
               for (const id of V4_UPDATED_IDS) upgradeIds.add(id);
             }
             for (const q of roomRecord.questionStates ?? []) {
+              const fresh = DEFAULT_QUESTION_BY_ID.get(q.id);
+              if (V5_VIDEO_UPDATED_IDS.has(q.id) && fresh?.type === 'video' &&
+                !q.isUsed && activeQId !== q.id && !q.video?.src &&
+                q.question === fresh.question && roomRecord.secretBank[q.id] === fresh.answer) {
+                q.type = fresh.type;
+                q.video = fresh.video ? { ...fresh.video } : null;
+              }
               if (
                 upgradeIds.has(q.id) &&
                 !q.isUsed &&
                 activeQId !== q.id
               ) {
-                const fresh = DEFAULT_QUESTION_BY_ID.get(q.id);
                 if (fresh) {
                   q.type = fresh.type === 'video' ? 'video' : 'text';
                   q.hint = fresh.hint;
@@ -1096,6 +1103,12 @@ export class ZerdeRoomStore {
           ? { fallbackNote: patch.video.fallbackNote.trim() }
           : {}),
       };
+      if (record.session.activeQuestionId === questionId && record.session.video?.stage === 'video') {
+        record.session.video = {
+          ...createInitialVideoState(qState),
+          syncSeq: record.session.video.syncSeq + 1,
+        };
+      }
     }
 
     if (typeof patch?.hint === 'string') {

@@ -84,6 +84,8 @@ test('host, two phones and projector share the lobby, buzzer, scores and finale'
     await expect(projector.getByRole('img', { name: 'QR код ' + code })).toBeVisible();
     await host.getByRole('button', { name: 'ОЙЫНДЫ БАСТАУ', exact: true }).click();
     await host.getByRole('button', { name: /\(H02\)/ }).click();
+    await expect(projector.getByText(/Қожаның анасының есімі/)).toHaveCount(0);
+    await host.getByRole('button', { name: 'Сұрақты көрсету', exact: true }).click();
     for (const page of [a, b, projector]) {
       await expect(page.getByText(/Қожаның анасының есімі/).first()).toBeVisible();
       await expect(page.getByText('Миллат.')).toHaveCount(0);
@@ -127,17 +129,19 @@ test('host, two phones and projector share the lobby, buzzer, scores and finale'
   }
 });
 
-test('W04 shows its missing-video warning and synchronizes the text alternative', async ({ browser, page: host }) => {
+test('W04 synchronizes the text alternative when YouTube cannot load', async ({ browser, page: host }) => {
   const projectorContext = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
   try {
+    await host.route('https://www.youtube.com/iframe_api', (route) => route.abort());
+    await projectorContext.route('https://www.youtube.com/iframe_api', (route) => route.abort());
     const code = await setup(host);
     const projector = await projectorContext.newPage();
     await projector.goto(origin + '/?view=projector&room=' + code);
     await host.getByRole('button', { name: 'ОЙЫНДЫ БАСТАУ', exact: true }).click();
     await host.getByRole('button', { name: /\(W04\)/ }).click();
-    await expect(host.getByText('Видеоүзінді әлі қосылмаған', { exact: true })).toBeVisible();
+    await expect(host.getByText('Видеоүзінді жүктелмеді немесе браузер пішімін оқи алмады.')).toBeVisible();
     await expect(host.getByRole('button', { name: 'Сұрақты көрсету', exact: true })).toBeDisabled();
-    await expect(projector.getByText(/Жүргізуші видеоүзіндіні іске қосқанша/)).toBeVisible();
+    await expect(projector.getByText('Видеоүзінді жүктелмеді немесе браузер пішімін оқи алмады.')).toBeVisible();
     await expect(projector.getByText(/кейіпкердің шұлығы/)).toHaveCount(0);
     await host.getByRole('button', { name: /Костюм түсі.*нұсқасына ауыстыру/ }).click();
     await expect(projector.getByText(/кейіпкердің костюмі/)).toBeVisible();
@@ -149,20 +153,20 @@ test('W04 shows its missing-video warning and synchronizes the text alternative'
   }
 });
 
-test('an uploaded clip plays on the projector and starts the timer when it ends', async ({ browser, page: host }) => {
+test('an uploaded H02 clip plays on the projector and starts the timer when it ends', async ({ browser, page: host }) => {
   const projectorContext = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
   try {
     const code = await setup(host);
     const projector = await projectorContext.newPage();
     await projector.goto(origin + '/?view=projector&room=' + code);
     await host.getByRole('button', { name: 'ОЙЫНДЫ БАСТАУ', exact: true }).click();
-    await host.getByRole('button', { name: /\(W04\)/ }).click();
+    await host.getByRole('button', { name: /\(H02\)/ }).click();
     const clip = fileURLToPath(new URL('./synthetic-clip.webm', import.meta.url));
     await host.locator('input[type=file][accept*="video/webm"]').setInputFiles(clip);
     const projection = projector.locator('video');
     await expect(projection).toBeVisible();
     await expect.poll(() => projection.evaluate((video) => video.readyState)).toBeGreaterThan(1);
-    await expect(projector.getByText(/кейіпкердің шұлығы/)).toHaveCount(0);
+    await expect(projector.getByText(/Қожаның анасының есімі/)).toHaveCount(0);
     const stageChange = host.waitForResponse((response) =>
       response.url().endsWith('/host/video') &&
       response.request().postDataJSON()?.action === 'show_question',
@@ -170,10 +174,46 @@ test('an uploaded clip plays on the projector and starts the timer when it ends'
     await host.getByRole('button', { name: 'Ойнату', exact: true }).click();
     await expect.poll(() => projection.evaluate((video) => video.currentTime)).toBeGreaterThan(0);
     expect((await (await stageChange).json()).session.timerIsRunning).toBe(true);
-    await expect(projector.getByText(/кейіпкердің шұлығы/)).toBeVisible();
+    await expect(projector.getByText(/Қожаның анасының есімі/)).toBeVisible();
   } finally {
     await projectorContext.close();
   }
+});
+
+test('the official W04 embed ends at the configured time and opens the question', async ({ page: host }) => {
+  await host.route('https://www.youtube-nocookie.com/**', (route) => route.fulfill({ body: '' }));
+  await host.route('https://www.youtube.com/iframe_api', (route) => route.fulfill({
+    contentType: 'application/javascript',
+    body: `
+      window.YT = { PlayerState: { ENDED: 0 }, Player: class {
+        constructor(frame, options) {
+          this.events = options.events;
+          setTimeout(() => this.events.onReady({ target: this }));
+        }
+        pauseVideo() {}
+        destroy() {}
+        loadVideoById(clip) {
+          window.loadedClip = clip;
+          window.finishClip = () => this.events.onStateChange({ data: 0, target: this });
+        }
+      } };
+      window.onYouTubeIframeAPIReady();`,
+  }));
+  await setup(host);
+  await host.getByRole('button', { name: 'ОЙЫНДЫ БАСТАУ', exact: true }).click();
+  await host.getByRole('button', { name: /\(W04\)/ }).click();
+  await expect(host.locator('iframe[title*="Джокер"]')).toHaveAttribute('src', /start=25&end=37/);
+  await host.getByRole('button', { name: 'Ойнату', exact: true }).click();
+  await expect.poll(() => host.evaluate(() => window.loadedClip)).toEqual({
+    videoId: 'Tl5zk46i0Bs', startSeconds: 25, endSeconds: 37,
+  });
+  const stageChange = host.waitForResponse((response) =>
+    response.url().endsWith('/host/video') &&
+    response.request().postDataJSON()?.action === 'show_question',
+  );
+  await host.evaluate(() => window.finishClip());
+  expect((await (await stageChange).json()).session.timerIsRunning).toBe(true);
+  await expect(host.getByText(/кейіпкердің шұлығы/)).toBeVisible();
 });
 
 for (const count of [2, 6, 12]) {

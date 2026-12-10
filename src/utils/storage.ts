@@ -2,6 +2,7 @@ import {
   CURRENT_STATE_VERSION,
   UPDATED_V3_QUESTION_IDS,
   UPDATED_V4_QUESTION_IDS,
+  UPDATED_V5_VIDEO_QUESTION_IDS,
   validateQuestionBank,
 } from '../data/questions';
 import type { GameState, Question } from '../types/game';
@@ -55,6 +56,16 @@ export function migrateGameState(state: GameState, currentBank: Question[] = [])
       if (v4Set.has(q.id)) {
         updatesById.set(q.id, q);
       }
+    }
+  }
+
+  const currentQuestionsById = new Map(currentBank.map((q) => [q.id, q]));
+  for (const q of state.questions) {
+    const fresh = currentQuestionsById.get(q.id);
+    if (UPDATED_V5_VIDEO_QUESTION_IDS.has(q.id) && fresh?.type === 'video' &&
+      !q.video?.src && q.question === fresh.question && q.answer === fresh.answer &&
+      !state.usedQuestionIds.includes(q.id) && state.activeQuestionId !== q.id) {
+      updatesById.set(q.id, { ...q, type: fresh.type, video: fresh.video });
     }
   }
 

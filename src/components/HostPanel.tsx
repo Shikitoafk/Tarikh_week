@@ -39,7 +39,7 @@ import { fetchOrganizerQuestionBank } from '../realtime/wsTransport';
 import { useGame } from '../store/GameContext';
 import type { CategoryId, Question, QuestionVideoMedia, Team } from '../types/game';
 import { soundEngine } from '../utils/sound';
-import { parseVideoInputUrl } from '../utils/video';
+import { getEmbedSrc, parseVideoInputUrl } from '../utils/video';
 import {
   exportGameBackupJson,
   exportGameResultsJson,
@@ -1155,7 +1155,7 @@ export const HostPanel: React.FC<HostPanelProps> = ({
                                       setVideoEditId(
                                         isEditingVideo ? null : q.id,
                                       );
-                                      setVideoUrlDraft(q.video?.src || '');
+                                      setVideoUrlDraft(getEmbedSrc(q.video) || q.video?.src || '');
                                       setVideoDraftError(null);
                                     }}
                                     className="inline-flex items-center gap-1 rounded-lg border border-[#10C5C7]/40 bg-[#10C5C7]/10 px-2 py-1 text-[11px] font-semibold text-[#10C5C7] hover:bg-[#10C5C7]/20"
@@ -1245,6 +1245,8 @@ export const HostPanel: React.FC<HostPanelProps> = ({
                                       void handleSaveQuestionVideo(q, {
                                         sourceKind: parsed.sourceKind,
                                         src: parsed.normalizedSrc,
+                                        startSeconds: parsed.startSeconds,
+                                        endSeconds: parsed.endSeconds,
                                         title: q.video?.title,
                                         fallbackNote: q.video?.fallbackNote,
                                         ready: true,
